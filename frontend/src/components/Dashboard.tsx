@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { ApiClient } from "@/lib/apiClient";
 import type { ChannelConnection, CriticalStockItem, DashboardKpis, OrderHubFilters as Filters, OrderHubRow, ReturnRequest, SalesReport as SalesReportData, SyncConnectionError } from "@/lib/types";
@@ -147,6 +148,7 @@ export function Dashboard() {
           <div className="topbar-actions">
             {isDemo && <span className="demo-badge" role="status">حالت نمایشی</span>}
             <ThemeControl />
+            <Link className="notification-button" href="/studio">آزمایشگاه فروش <span aria-hidden="true">↗</span></Link>
             <a className="notification-button" href="#orders">مشاهده سفارش‌ها <span aria-hidden="true">↙</span></a>
           </div>
         </header>

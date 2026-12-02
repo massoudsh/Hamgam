@@ -20,6 +20,7 @@ describe("dashboard workspace", () => {
     const channels = screen.getByRole("heading", { name: "وضعیت اتصال کانال‌ها" }).closest("section")!;
     expect(orders.compareDocumentPosition(channels) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole("link", { name: /مشاهده سفارش‌ها/ })).toHaveAttribute("href", "#orders");
+    expect(screen.getByRole("link", { name: "آزمایشگاه فروش" })).toHaveAttribute("href", "/studio");
     const navigation = screen.getByRole("navigation");
     for (const link of within(navigation).getAllByRole("link")) {
       expect(document.querySelector(link.getAttribute("href")!)).not.toBeNull();
