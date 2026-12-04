@@ -1,12 +1,5 @@
-import type { ListingHealthSummary, ListingIssue } from "@/lib/types";
-
-const ISSUE_LABELS: Record<ListingIssue, string> = {
-  unmatched: "بدون تطبیق کالا",
-  stock_mismatch: "اختلاف موجودی",
-  inactive_with_stock: "غیرفعال با موجودی",
-  active_out_of_stock: "فعال بدون موجودی",
-  stale_sync: "همگام‌سازی قدیمی"
-};
+import { listingIssueLabels } from "@/lib/issueInbox";
+import type { ListingHealthSummary } from "@/lib/types";
 
 export function ListingHealthPanel({ health }: { health: ListingHealthSummary }) {
   if (health.totalListings === 0) {
@@ -40,7 +33,7 @@ export function ListingHealthPanel({ health }: { health: ListingHealthSummary })
                   <td>{item.channelStock === null ? "—" : item.channelStock.toLocaleString("fa-IR")}</td>
                   <td>
                     <span className={`ops-chip ops-chip-${item.severity}`}>
-                      {item.issues.map((issue) => ISSUE_LABELS[issue]).join("، ")}
+                      {item.issues.map((issue) => listingIssueLabels[issue]).join("، ")}
                     </span>
                   </td>
                 </tr>

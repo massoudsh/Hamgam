@@ -3,14 +3,15 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { ApiClient } from "@/lib/apiClient";
-import type { ChannelConnection, CriticalStockItem, DashboardKpis, OrderHubFilters as Filters, OrderHubRow, ReturnRequest, SalesReport as SalesReportData, SyncConnectionError } from "@/lib/types";
+import type { ChannelConnection, CriticalStockItem, DashboardKpis, OrderHubFilters as Filters, OrderHubRow, ReturnRequest, SalesReport as SalesReportData } from "@/lib/types";
+import { useIssueInbox } from "@/lib/useIssueInbox";
+import { IssueInbox } from "./IssueInbox";
 import { ThemeControl } from "./ThemeControl";
 import { ReturnRegistration } from "./ReturnRegistration";
 import { SalesReport } from "./SalesReport";
 import { ChannelConnections } from "./ChannelConnections";
 import { ReturnHistory } from "./ReturnHistory";
 import { CriticalStockAlerts } from "./CriticalStockAlerts";
-import { SyncConnectionErrors } from "./SyncConnectionErrors";
 import { KpiCards } from "./KpiCards";
 import { OrderHubFilters } from "./OrderHubFilters";
 import { OrderHubTable } from "./OrderHubTable";
@@ -23,7 +24,7 @@ export function Dashboard() {
   const [filters, setFilters] = useState<Filters>({});
   const [kpis, setKpis] = useState<DashboardKpis | null>(null);
   const [orders, setOrders] = useState<OrderHubRow[]>([]);
-  const [connectionErrors, setConnectionErrors] = useState<SyncConnectionError[]>([]);
+  const { health, ...inbox } = useIssueInbox(client);
   const [criticalStock, setCriticalStock] = useState<CriticalStockItem[]>([]);
   const [returns, setReturns] = useState<ReturnRequest[]>([]);
   const [connections, setConnections] = useState<ChannelConnection[]>([]);
@@ -43,17 +44,6 @@ export function Dashboard() {
     };
   }, [client]);
 
-  useEffect(() => {
-    let cancelled = false;
-    client.getSyncConnectionErrors().then(({ data, demo }) => {
-      if (cancelled) return;
-      setConnectionErrors(data);
-      setIsDemo((prev) => prev || demo);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [client]);
   useEffect(() => {
     let cancelled = false;
     client.getCriticalStock().then(({ data, demo }) => {
@@ -131,6 +121,7 @@ export function Dashboard() {
           <a className="nav-item" href="#channels"><span className="nav-index" aria-hidden="true">۰۴</span>کانال‌های فروش</a>
           <a className="nav-item" href="#operations"><span className="nav-index" aria-hidden="true">۰۵</span>عملیات</a>
           <a className="nav-item" href="#reports"><span className="nav-index" aria-hidden="true">۰۶</span>گزارش‌ها</a>
+          <a className="nav-item" href="#fix-today"><span className="nav-index" aria-hidden="true">۰۷</span>نیازمند رسیدگی</a>
         </nav>
         <div className="sidebar-footer">
           <div className="avatar">ف</div>
@@ -171,7 +162,10 @@ export function Dashboard() {
             <OrderHubFilters value={filters} onChange={setFilters} />
             {loading ? <div className="table-loading" role="status">در حال دریافت سفارش‌ها…</div> : <OrderHubTable orders={orders} />}
           </section>
+          <IssueInbox {...inbox} />
           <OperationsWorkspace
+            health={health}
+            healthLoading={inbox.loading}
             client={client}
             orders={orders}
             isDemo={isDemo}
@@ -183,7 +177,6 @@ export function Dashboard() {
           <div className="dashboard-panels">
             <CriticalStockAlerts items={criticalStock} />
             <ChannelConnections connections={connections} />
-            <SyncConnectionErrors errors={connectionErrors} />
             <SalesReport report={salesReport} />
             <ReturnRegistration
               client={client}

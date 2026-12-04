@@ -22,24 +22,17 @@ interface OperationsWorkspaceProps {
   client: ApiClient;
   orders: OrderHubRow[];
   isDemo: boolean;
+  health: ListingHealthSummary | null;
+  healthLoading?: boolean;
   onOrdersChanged: () => void;
 }
-
-const EMPTY_HEALTH: ListingHealthSummary = {
-  totalListings: 0,
-  healthy: 0,
-  withWarnings: 0,
-  withErrors: 0,
-  items: []
-};
 const EMPTY_VELOCITY: VelocityReport = { windowDays: 30, items: [] };
 const EMPTY_CUSTOMERS: CustomerInsights = { totalCustomers: 0, repeatCustomers: 0, repeatRate: 0, topCustomers: [] };
 
-export function OperationsWorkspace({ client, orders, isDemo, onOrdersChanged }: OperationsWorkspaceProps) {
+export function OperationsWorkspace({ client, orders, isDemo, health, healthLoading, onOrdersChanged }: OperationsWorkspaceProps) {
   const [tab, setTab] = useState<TabKey>("replenishment");
   const [suggestions, setSuggestions] = useState<ReplenishmentSuggestion[]>([]);
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
-  const [health, setHealth] = useState<ListingHealthSummary>(EMPTY_HEALTH);
   const [velocity, setVelocity] = useState<VelocityReport>(EMPTY_VELOCITY);
   const [customers, setCustomers] = useState<CustomerInsights>(EMPTY_CUSTOMERS);
 
@@ -53,7 +46,6 @@ export function OperationsWorkspace({ client, orders, isDemo, onOrdersChanged }:
   }, [loadPurchasing]);
 
   useEffect(() => {
-    client.getListingHealth().then(({ data }) => setHealth(data));
     client.getVelocityReport().then(({ data }) => setVelocity(data));
     client.getCustomerInsights().then(({ data }) => setCustomers(data));
   }, [client]);
@@ -62,7 +54,7 @@ export function OperationsWorkspace({ client, orders, isDemo, onOrdersChanged }:
 
   const tabs: Array<{ key: TabKey; label: string; badge?: number }> = [
     { key: "replenishment", label: "تأمین و خرید", badge: suggestions.length },
-    { key: "health", label: "اختلاف کانال‌ها", badge: health.withErrors + health.withWarnings },
+    { key: "health", label: "اختلاف کانال‌ها", badge: health ? health.withErrors + health.withWarnings : undefined },
     { key: "fulfillment", label: "تحویل سفارش", badge: actionableOrders },
     { key: "velocity", label: "سرعت فروش" },
     { key: "customers", label: "مشتریان" }
@@ -106,7 +98,9 @@ export function OperationsWorkspace({ client, orders, isDemo, onOrdersChanged }:
             onRefresh={loadPurchasing}
           />
         )}
-        {tab === "health" && <ListingHealthPanel health={health} />}
+        {tab === "health" && (healthLoading
+          ? <p className="panel-empty" role="status">در حال دریافت گزارش آگهی‌ها…</p>
+          : health ? <ListingHealthPanel health={health} /> : <p className="panel-empty">گزارش آگهی‌ها در دسترس نیست.</p>)}
         {tab === "fulfillment" && (
           <FulfillmentPanel client={client} orders={orders} isDemo={isDemo} onUpdated={onOrdersChanged} />
         )}
