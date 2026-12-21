@@ -8,8 +8,7 @@ import {
   receivePurchaseOrderItem,
   suggestReplenishment
 } from "../domain/purchasing.js";
-
-const sellerSchema = z.object({ sellerId: z.string().uuid() });
+import { sellerBodySchema, sellerQuerySchema } from "./schemas.js";
 
 const suggestionSchema = z.object({
   sellerId: z.string().uuid(),
@@ -62,7 +61,7 @@ export function purchasingRouter(db: QueryExecutor): Router {
 
   router.get("/purchasing/orders", async (req, res, next) => {
     try {
-      const { sellerId } = sellerSchema.parse(req.query);
+      const { sellerId } = sellerQuerySchema.parse(req.query);
       res.json({ items: await listPurchaseOrders(db, sellerId) });
     } catch (err) {
       next(err);
@@ -87,7 +86,7 @@ export function purchasingRouter(db: QueryExecutor): Router {
 
   router.post("/purchasing/orders/:orderId/cancel", async (req, res, next) => {
     try {
-      const { sellerId } = z.object({ sellerId: z.string().uuid() }).parse(req.body);
+      const { sellerId } = sellerBodySchema.parse(req.body);
       const { orderId } = paramsSchema.parse(req.params);
       await cancelPurchaseOrder(db, sellerId, orderId);
       res.status(204).end();

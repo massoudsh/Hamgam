@@ -3,8 +3,8 @@ import { z } from "zod";
 import type { QueryExecutor } from "../db/pool.js";
 import { auditListingHealth } from "../domain/inventoryHealth.js";
 import { getCustomerInsights, getInventoryVelocity } from "../domain/analytics.js";
+import { sellerQuerySchema } from "./schemas.js";
 
-const sellerSchema = z.object({ sellerId: z.string().uuid() });
 const velocitySchema = z.object({
   sellerId: z.string().uuid(),
   windowDays: z.coerce.number().int().min(1).max(365).optional()
@@ -19,7 +19,7 @@ export function insightsRouter(db: QueryExecutor): Router {
 
   router.get("/listing-health", async (req, res, next) => {
     try {
-      const { sellerId } = sellerSchema.parse(req.query);
+      const { sellerId } = sellerQuerySchema.parse(req.query);
       res.json(await auditListingHealth(db, sellerId));
     } catch (err) {
       next(err);

@@ -1,11 +1,12 @@
-import { Router } from "express";
+import { Router, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
 import type { QueryExecutor } from "../db/pool.js";
 import { createOrder } from "../domain/orders.js";
 import { WooCommerceConnector } from "../connectors/woocommerce.js";
 import { BasalamConnector } from "../connectors/basalam.js";
 import { InstagramConnector } from "../connectors/instagram.js";
-import type { NormalizedOrderEvent } from "../connectors/types.js";
+import type { ChannelConnector, NormalizedOrderEvent } from "../connectors/types.js";
+import { sellerQuerySchema } from "./schemas.js";
 
 const manualOrderSchema = z.object({
   sellerId: z.string().uuid(),
@@ -57,14 +58,13 @@ async function resolveOrderEventToOrder(
 }
 
 const webhookSchema = z.object({ sellerId: z.string().uuid(), channelConnectionId: z.string().uuid() });
-const connectionsQuerySchema = z.object({ sellerId: z.string().uuid() });
 
 export function connectorsRouter(db: QueryExecutor): Router {
   const router = Router();
 
   router.get("/connectors", async (req, res, next) => {
     try {
-      const { sellerId } = connectionsQuerySchema.parse(req.query);
+      const { sellerId } = sellerQuerySchema.parse(req.query);
       const connections = await db.query(
         `SELECT cc.id, ch.code, ch.display_name, cc.status, cc.last_synced_at, cc.last_error
          FROM channel_connection cc
@@ -88,37 +88,31 @@ export function connectorsRouter(db: QueryExecutor): Router {
     }
   });
 
-  router.post("/connectors/woocommerce/webhook", async (req, res, next) => {
-    try {
-      const { sellerId, channelConnectionId } = webhookSchema.parse(req.query);
-      const connector = new WooCommerceConnector({ siteUrl: "", consumerKey: "", consumerSecret: "" });
-      const event = connector.handleWebhookPayload(req.body);
-      if (!event) {
-        res.status(200).json({ ignored: true });
-        return;
+  // Webhook channels share the same capture pipeline: parse payload → resolve
+  // matched listings → idempotent order creation.
+  type WebhookConnector = ChannelConnector & { handleWebhookPayload(payload: unknown): NormalizedOrderEvent | null };
+  function webhookHandler(connector: WebhookConnector) {
+    return async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const { sellerId, channelConnectionId } = webhookSchema.parse(req.query);
+        const event = connector.handleWebhookPayload(req.body);
+        if (!event) {
+          res.status(200).json({ ignored: true });
+          return;
+        }
+        const result = await resolveOrderEventToOrder(db, sellerId, channelConnectionId, event);
+        res.status(201).json(result);
+      } catch (err) {
+        next(err);
       }
-      const result = await resolveOrderEventToOrder(db, sellerId, channelConnectionId, event);
-      res.status(201).json(result);
-    } catch (err) {
-      next(err);
-    }
-  });
+    };
+  }
 
-  router.post("/connectors/basalam/webhook", async (req, res, next) => {
-    try {
-      const { sellerId, channelConnectionId } = webhookSchema.parse(req.query);
-      const connector = new BasalamConnector({ accessToken: "" });
-      const event = connector.handleWebhookPayload(req.body);
-      if (!event) {
-        res.status(200).json({ ignored: true });
-        return;
-      }
-      const result = await resolveOrderEventToOrder(db, sellerId, channelConnectionId, event);
-      res.status(201).json(result);
-    } catch (err) {
-      next(err);
-    }
-  });
+  router.post(
+    "/connectors/woocommerce/webhook",
+    webhookHandler(new WooCommerceConnector({ siteUrl: "", consumerKey: "", consumerSecret: "" }))
+  );
+  router.post("/connectors/basalam/webhook", webhookHandler(new BasalamConnector({ accessToken: "" })));
 
   router.post("/connectors/instagram/manual-order", async (req, res, next) => {
     try {

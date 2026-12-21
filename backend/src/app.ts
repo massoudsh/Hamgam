@@ -1,4 +1,5 @@
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
+import { ZodError } from "zod";
 import type { QueryExecutor } from "./db/pool.js";
 import { healthRouter } from "./routes/health.js";
 import { inventoryRouter } from "./routes/inventory.js";
@@ -36,9 +37,29 @@ export function createApp(db: QueryExecutor): Express {
       res.status(err.status).json({ error: err.message });
       return;
     }
-    const message = err instanceof Error ? err.message : "internal_error";
-    const status = message.includes("Insufficient") ? 409 : message.includes("no_rows") ? 404 : 400;
-    res.status(status).json({ error: message });
+    if (err instanceof ZodError) {
+      res.status(400).json({
+        error: "validation_error",
+        issues: err.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message }))
+      });
+      return;
+    }
+    const message = err instanceof Error ? err.message : "";
+    if (message.includes("Insufficient")) {
+      res.status(409).json({ error: message });
+      return;
+    }
+    if (message.includes("no_rows")) {
+      res.status(404).json({ error: message });
+      return;
+    }
+    // Domain errors are snake_case codes (e.g. order_not_shipped); anything
+    // else is an unexpected failure and must not leak database details.
+    if (/^[a-z0-9_]+$/.test(message)) {
+      res.status(400).json({ error: message });
+      return;
+    }
+    res.status(500).json({ error: "internal_error" });
   });
 
   return app;

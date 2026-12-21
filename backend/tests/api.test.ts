@@ -102,8 +102,38 @@ describe("HTTP API", () => {
     expect(orders.body.items[0].channelCode).toBe("instagram");
   });
 
+  it("treats a date-only 'to' filter as the whole day, including later orders", async () => {
+    const channel = await db.query(`SELECT id FROM channel WHERE code = 'instagram'`);
+    const connection = await db.query(
+      `INSERT INTO channel_connection (seller_id, channel_id, credentials) VALUES ($1, $2, '{}') RETURNING id`,
+      [sellerId, channel.rows[0].id]
+    );
+    const skuId = await createSku(db, { sellerId, internalCode: "DATE-1", canonicalTitle: "کالای تاریخ", initialStock: 5 });
+    await createOrder(db, {
+      sellerId,
+      channelConnectionId: connection.rows[0].id,
+      externalOrderId: "date-same-day",
+      placedAt: new Date("2026-08-01T18:30:00Z"),
+      items: [{ skuId, quantity: 1, unitPrice: 100 }]
+    });
+
+    const sameDay = await request(app).get("/api/orders").query({ sellerId, from: "2026-08-01", to: "2026-08-01" });
+    expect(sameDay.status).toBe(200);
+    expect(sameDay.body.items.map((item: { externalOrderId: string }) => item.externalOrderId)).toEqual(["date-same-day"]);
+
+    const nextDay = await request(app).get("/api/orders").query({ sellerId, from: "2026-08-02" });
+    expect(nextDay.body.items).toHaveLength(0);
+  });
+
+  it("rejects malformed date filters with a validation error", async () => {
+    const res = await request(app).get("/api/orders").query({ sellerId, to: "2026-99-99" });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe("invalid_date");
+  });
+
   it("rejects malformed requests with 400", async () => {
     const res = await request(app).get("/api/dashboard/kpis").query({ sellerId: "not-a-uuid" });
     expect(res.status).toBe(400);
+    expect(res.body.error).toBe("validation_error");
   });
 });

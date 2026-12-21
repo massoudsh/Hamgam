@@ -1,16 +1,14 @@
 import { Router } from "express";
-import { z } from "zod";
 import type { QueryExecutor } from "../db/pool.js";
 import { getInventory, listCriticalStock } from "../domain/inventory.js";
-
-const querySchema = z.object({ sellerId: z.string().uuid() });
+import { sellerQuerySchema } from "./schemas.js";
 
 export function inventoryRouter(db: QueryExecutor): Router {
   const router = Router();
 
   router.get("/inventory/critical", async (req, res, next) => {
     try {
-      const { sellerId } = querySchema.parse(req.query);
+      const { sellerId } = sellerQuerySchema.parse(req.query);
       const rows = await listCriticalStock(db, sellerId);
       res.json({ items: rows });
     } catch (err) {
