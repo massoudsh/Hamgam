@@ -1,3 +1,5 @@
+import { formatDate } from "@/lib/format";
+import { RETURN_STATUS_LABELS } from "@/lib/labels";
 import type { ReturnRequest } from "@/lib/types";
 
 interface ReturnHistoryProps {
@@ -20,10 +22,13 @@ export function ReturnHistory({ returns }: ReturnHistoryProps) {
         {returns.map((returned) => (
           <li key={returned.id}>
             <div>
-              <strong>سفارش {returned.orderId}</strong>
+              <strong>
+                سفارش {returned.orderId}
+                <span className="status-badge return-status">{RETURN_STATUS_LABELS[returned.status] ?? returned.status}</span>
+              </strong>
               <p>{returned.reason ?? "بدون توضیح"} · {returned.items.length.toLocaleString("fa-IR")} قلم</p>
             </div>
-            <time dateTime={returned.createdAt}>{new Date(returned.createdAt).toLocaleDateString("fa-IR-u-ca-persian")}</time>
+            <time dateTime={returned.createdAt}>{formatDate(returned.createdAt)}</time>
           </li>
         ))}
       </ul>

@@ -22,7 +22,7 @@ describe("OperationsWorkspace", () => {
     fireEvent.click(screen.getByRole("tab", { name: /مشتریان/ }));
     expect(screen.getByRole("tab", { name: /مشتریان/ })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tabpanel")).toHaveAttribute("id", "panel-customers");
-    expect(within(screen.getByRole("tabpanel")).getByText("هنوز مشتری‌ای ثبت نشده است.")).toBeInTheDocument();
+    expect(await within(screen.getByRole("tabpanel")).findByText("سارا احمدی")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("tab", { name: /تحویل سفارش/ }));
     expect(screen.getByRole("tabpanel")).toHaveAttribute("id", "panel-fulfillment");

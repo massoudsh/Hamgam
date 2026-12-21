@@ -1,3 +1,4 @@
+import { formatDate, formatNumber, formatToman } from "@/lib/format";
 import type { CustomerInsights } from "@/lib/types";
 
 export function CustomersPanel({ insights }: { insights: CustomerInsights }) {
@@ -8,9 +9,9 @@ export function CustomersPanel({ insights }: { insights: CustomerInsights }) {
   return (
     <div className="ops-panel">
       <div className="ops-stats">
-        <div><span>مشتریان</span><strong>{insights.totalCustomers.toLocaleString("fa-IR")}</strong></div>
-        <div><span>خرید تکراری</span><strong>{insights.repeatCustomers.toLocaleString("fa-IR")}</strong></div>
-        <div className="ops-stat-ok"><span>نرخ بازگشت</span><strong>{insights.repeatRate.toLocaleString("fa-IR")}٪</strong></div>
+        <div><span>مشتریان</span><strong>{formatNumber(insights.totalCustomers)}</strong></div>
+        <div><span>خرید تکراری</span><strong>{formatNumber(insights.repeatCustomers)}</strong></div>
+        <div className="ops-stat-ok"><span>نرخ بازگشت</span><strong>{formatNumber(insights.repeatRate)}٪</strong></div>
       </div>
       <div className="ops-table-wrap">
         <table className="ops-table" aria-label="مشتریان برتر">
@@ -25,11 +26,11 @@ export function CustomersPanel({ insights }: { insights: CustomerInsights }) {
                   <small className="order-id">{customer.phone ?? "—"}</small>
                 </td>
                 <td>
-                  {customer.orderCount.toLocaleString("fa-IR")}
+                  {formatNumber(customer.orderCount)}
                   {customer.isRepeat && <span className="ops-chip ops-chip-ok">تکراری</span>}
                 </td>
-                <td>{customer.totalSpent.toLocaleString("fa-IR")} تومان</td>
-                <td>{new Date(customer.lastOrderAt).toLocaleDateString("fa-IR-u-ca-persian", { year: "numeric", month: "short", day: "numeric" })}</td>
+                <td>{formatToman(customer.totalSpent)}</td>
+                <td><time dateTime={customer.lastOrderAt}>{formatDate(customer.lastOrderAt)}</time></td>
               </tr>
             ))}
           </tbody>

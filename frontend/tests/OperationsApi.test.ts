@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { ApiClient } from "@/lib/apiClient";
-import { demoReplenishment } from "@/lib/demoData";
+import { demoCustomers, demoReplenishment, demoVelocity } from "@/lib/demoData";
 
 describe("ApiClient operations endpoints", () => {
   it("falls back to demo replenishment suggestions without a base URL", async () => {
@@ -60,12 +60,9 @@ describe("ApiClient operations endpoints", () => {
     });
   });
 
-  it("returns empty analytics in demo mode", async () => {
+  it("serves the shared demo analytics in demo mode", async () => {
     const client = new ApiClient({ sellerId: "s1" });
-    await expect(client.getVelocityReport()).resolves.toMatchObject({ demo: true, data: { items: [] } });
-    await expect(client.getCustomerInsights()).resolves.toMatchObject({
-      demo: true,
-      data: { totalCustomers: 0, topCustomers: [] }
-    });
+    await expect(client.getVelocityReport()).resolves.toEqual({ demo: true, data: demoVelocity });
+    await expect(client.getCustomerInsights()).resolves.toEqual({ demo: true, data: demoCustomers });
   });
 });

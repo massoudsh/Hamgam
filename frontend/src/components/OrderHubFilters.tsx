@@ -1,22 +1,7 @@
 "use client";
 
+import { CHANNEL_OPTIONS, ORDER_STATUS_OPTIONS } from "@/lib/labels";
 import type { OrderHubFilters as Filters } from "@/lib/types";
-
-const CHANNELS = [
-  { value: "", label: "همه کانال‌ها" },
-  { value: "basalam", label: "باسلام" },
-  { value: "woocommerce", label: "ووکامرس" },
-  { value: "instagram", label: "اینستاگرام" }
-];
-
-const STATUSES = [
-  { value: "", label: "همه وضعیت‌ها" },
-  { value: "new", label: "جدید" },
-  { value: "processing", label: "در حال ارسال" },
-  { value: "shipped", label: "ارسال‌شده" },
-  { value: "delivered", label: "تحویل‌شده" },
-  { value: "cancelled", label: "لغوشده" }
-];
 
 interface OrderHubFiltersProps {
   value: Filters;
@@ -33,7 +18,7 @@ export function OrderHubFilters({ value, onChange }: OrderHubFiltersProps) {
           value={value.channel ?? ""}
           onChange={(e) => onChange({ ...value, channel: e.target.value || undefined })}
         >
-          {CHANNELS.map((c) => (
+          {CHANNEL_OPTIONS.map((c) => (
             <option key={c.value} value={c.value}>
               {c.label}
             </option>
@@ -48,7 +33,7 @@ export function OrderHubFilters({ value, onChange }: OrderHubFiltersProps) {
           value={value.status ?? ""}
           onChange={(e) => onChange({ ...value, status: e.target.value || undefined })}
         >
-          {STATUSES.map((s) => (
+          {ORDER_STATUS_OPTIONS.map((s) => (
             <option key={s.value} value={s.value}>
               {s.label}
             </option>

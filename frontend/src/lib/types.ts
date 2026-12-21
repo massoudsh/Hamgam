@@ -4,7 +4,7 @@ export interface DashboardKpis {
   overslellingPreventedCount: number;
 }
 
-export type OrderStatus = "new" | "processing" | "shipped" | "delivered" | "cancelled";
+export type OrderStatus = "new" | "processing" | "shipped" | "delivered" | "returned" | "cancelled";
 export type ChannelCode = "basalam" | "woocommerce" | "instagram";
 
 export interface OrderHubRow {

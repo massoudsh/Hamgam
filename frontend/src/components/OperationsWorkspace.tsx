@@ -18,6 +18,8 @@ import { CustomersPanel } from "./CustomersPanel";
 
 type TabKey = "replenishment" | "health" | "fulfillment" | "velocity" | "customers";
 
+const TAB_ORDER: TabKey[] = ["replenishment", "health", "fulfillment", "velocity", "customers"];
+
 interface OperationsWorkspaceProps {
   client: ApiClient;
   orders: OrderHubRow[];
@@ -67,11 +69,11 @@ export function OperationsWorkspace({ client, orders, isDemo, health, healthLoad
           <p className="eyebrow">عملیات روزانه</p>
           <h2>تأمین، تحویل و بینش فروش</h2>
         </div>
-        {isDemo && <span className="demo-badge" role="status">حالت نمایشی</span>}
+        <span className="section-hint">برای جابه‌جایی بین تب‌ها از کلیدهای جهت‌دار استفاده کنید.</span>
       </div>
 
-      <div className="ops-tabs" role="tablist" aria-label="بخش‌های عملیاتی">
-        {tabs.map((item) => (
+      <div className="ops-tabs" role="tablist" aria-label="بخش‌های عملیاتی" aria-orientation="horizontal">
+        {tabs.map((item, index) => (
           <button
             key={item.key}
             type="button"
@@ -79,8 +81,22 @@ export function OperationsWorkspace({ client, orders, isDemo, health, healthLoad
             id={`tab-${item.key}`}
             aria-selected={tab === item.key}
             aria-controls={`panel-${item.key}`}
+            tabIndex={tab === item.key ? 0 : -1}
             className={`ops-tab ${tab === item.key ? "ops-tab-active" : ""}`}
             onClick={() => setTab(item.key)}
+            onKeyDown={(event) => {
+              if (event.key !== "ArrowRight" && event.key !== "ArrowLeft" && event.key !== "Home" && event.key !== "End") return;
+              event.preventDefault();
+              // RTL: ArrowLeft moves to the next tab, ArrowRight to the previous one.
+              const nextIndex =
+                event.key === "Home" ? 0 :
+                event.key === "End" ? TAB_ORDER.length - 1 :
+                event.key === "ArrowLeft" ? (index + 1) % TAB_ORDER.length :
+                (index - 1 + TAB_ORDER.length) % TAB_ORDER.length;
+              const nextKey = TAB_ORDER[nextIndex];
+              setTab(nextKey);
+              document.getElementById(`tab-${nextKey}`)?.focus();
+            }}
           >
             {item.label}
             {item.badge ? <span className="ops-tab-badge">{item.badge.toLocaleString("fa-IR")}</span> : null}

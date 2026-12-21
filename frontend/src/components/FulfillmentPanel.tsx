@@ -2,16 +2,8 @@
 
 import { useState } from "react";
 import type { ApiClient } from "@/lib/apiClient";
+import { orderStatusLabel } from "@/lib/labels";
 import type { FulfillmentStatus, OrderHubRow } from "@/lib/types";
-
-const STATUS_LABELS: Record<string, string> = {
-  new: "جدید",
-  processing: "در حال آماده‌سازی",
-  shipped: "ارسال‌شده",
-  delivered: "تحویل‌شده",
-  returned: "مرجوع‌شده",
-  cancelled: "لغوشده"
-};
 
 interface FulfillmentPanelProps {
   client: ApiClient;
@@ -36,7 +28,7 @@ export function FulfillmentPanel({ client, orders, isDemo, onUpdated }: Fulfillm
     setMessage("");
     try {
       await client.updateOrderStatus(order.id, status, tracking[order.id]);
-      setMessage(`${order.externalOrderId}: ${STATUS_LABELS[status]} شد.`);
+      setMessage(`${order.externalOrderId}: ${orderStatusLabel(status)} شد.`);
       onUpdated();
     } catch {
       setMessage("تغییر وضعیت ناموفق بود؛ ترتیب مراحل را بررسی کنید.");
@@ -56,7 +48,7 @@ export function FulfillmentPanel({ client, orders, isDemo, onUpdated }: Fulfillm
           <li key={order.id}>
             <div className="ops-order-head">
               <strong>{order.externalOrderId}</strong>
-              <span className={`status-badge status-${order.status}`}>{STATUS_LABELS[order.status] ?? order.status}</span>
+              <span className={`status-badge status-${order.status}`}>{orderStatusLabel(order.status)}</span>
               <span className="ops-muted">{order.channelDisplayName} · {order.customerName ?? "بدون نام"}</span>
             </div>
             {order.trackingCode && <p className="ops-muted">کد رهگیری: <span className="order-id">{order.trackingCode}</span></p>}

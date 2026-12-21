@@ -127,7 +127,7 @@ button, input, select, textarea { font-family: inherit; }
 .workspace-intro h2 { font-size: clamp(1.3rem, 2vw, 1.65rem); font-weight: 750; }
 .workspace-intro > p { margin: 0; font-size: .78rem; color: var(--color-muted); }
 .kpi-cards { gap: 20px; margin-bottom: 28px; }
-.kpi-card, .operations, .order-hub, .return-history, .return-registration, .channel-connections, .sales-report, .critical-stock, .sync-errors, .glass-surface {
+.kpi-card, .operations, .order-hub, .return-history, .return-registration, .channel-connections, .sales-report, .critical-stock, .glass-surface {
   background: var(--glass-medium); border: 1px solid var(--color-border);
   border-radius: var(--radius); box-shadow: var(--glass-shadow);
 }
@@ -160,9 +160,9 @@ button, input, select, textarea { font-family: inherit; }
 .status-cancelled, .connection-status-error { background: var(--color-danger-soft); color: var(--color-danger); }
 .status-returned { background: var(--color-primary-soft); color: var(--color-primary); }
 .critical-stock-list { grid-template-columns: 1fr; }
-.critical-stock-list li, .sync-error-list li, .return-list li, .channel-connection-list li, .report-list li { border: 1px solid var(--color-border); border-radius: 12px; background: var(--glass-subtle); padding: 13px 14px; }
-.return-list strong, .sync-error-list p, .channel-connection-list span { overflow-wrap: anywhere; }
-.return-list li, .sync-error-list li { flex-wrap: wrap; }
+.critical-stock-list li, .return-list li, .channel-connection-list li, .report-list li { border: 1px solid var(--color-border); border-radius: 12px; background: var(--glass-subtle); padding: 13px 14px; }
+.return-list strong, .channel-connection-list span { overflow-wrap: anywhere; }
+.return-list li { flex-wrap: wrap; }
 .panel-empty { margin: 18px 0 0; padding: 18px; border: 1px dashed var(--color-border); border-radius: 12px; color: var(--color-muted); font-size: .8rem; text-align: center; }
 .report-grid { grid-template-columns: 1fr; gap: 20px; }
 .report-list li { grid-template-columns: minmax(0, 1fr) auto; }

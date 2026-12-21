@@ -1,13 +1,6 @@
+import { formatDate, formatToman } from "@/lib/format";
+import { orderStatusLabel } from "@/lib/labels";
 import type { OrderHubRow } from "@/lib/types";
-
-const STATUS_LABELS: Record<string, string> = {
-  new: "جدید",
-  processing: "در حال ارسال",
-  shipped: "ارسال‌شده",
-  delivered: "تحویل‌شده",
-  returned: "مرجوع‌شده",
-  cancelled: "لغوشده"
-};
 
 interface OrderHubTableProps {
   orders: OrderHubRow[];
@@ -38,11 +31,11 @@ export function OrderHubTable({ orders }: OrderHubTableProps) {
             <td>{order.customerName ?? "—"}</td>
             <td>
               <span className={`status-badge status-${order.status}`}>
-                {STATUS_LABELS[order.status] ?? order.status}
+                {orderStatusLabel(order.status)}
               </span>
             </td>
-            <td className="amount">{order.totalAmount != null ? `${order.totalAmount.toLocaleString("fa-IR")} تومان` : "—"}</td>
-            <td>{new Date(order.placedAt).toLocaleDateString("fa-IR-u-ca-persian", { year: "numeric", month: "short", day: "numeric" })}</td>
+            <td className="amount">{order.totalAmount != null ? formatToman(order.totalAmount) : "—"}</td>
+            <td><time dateTime={order.placedAt}>{formatDate(order.placedAt)}</time></td>
           </tr>
         ))}
       </tbody>

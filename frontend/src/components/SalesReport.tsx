@@ -1,17 +1,10 @@
+import { formatNumber, formatToman } from "@/lib/format";
+import { orderStatusLabel } from "@/lib/labels";
 import type { SalesReport as SalesReportData } from "@/lib/types";
 
 interface SalesReportProps {
   report: SalesReportData;
 }
-
-const STATUS_LABELS: Record<string, string> = {
-  new: "جدید",
-  processing: "در حال ارسال",
-  shipped: "ارسال‌شده",
-  delivered: "تحویل‌شده",
-  returned: "مرجوع‌شده",
-  cancelled: "لغوشده"
-};
 
 export function SalesReport({ report }: SalesReportProps) {
   const isEmpty = report.byChannel.length === 0 && report.byStatus.length === 0;
@@ -31,8 +24,8 @@ export function SalesReport({ report }: SalesReportProps) {
             {report.byChannel.map((channel) => (
               <li key={channel.channelCode}>
                 <span>{channel.channelDisplayName}</span>
-                <strong>{channel.totalAmount.toLocaleString("fa-IR")} تومان</strong>
-                <small>{channel.orderCount.toLocaleString("fa-IR")} سفارش</small>
+                <strong>{formatToman(channel.totalAmount)}</strong>
+                <small>{formatNumber(channel.orderCount)} سفارش</small>
               </li>
             ))}
           </ul>
@@ -42,8 +35,8 @@ export function SalesReport({ report }: SalesReportProps) {
           <ul className="report-list">
             {report.byStatus.map((status) => (
               <li key={status.status}>
-                <span>{STATUS_LABELS[status.status] ?? status.status}</span>
-                <strong>{status.orderCount.toLocaleString("fa-IR")}</strong>
+                <span>{orderStatusLabel(status.status)}</span>
+                <strong>{formatNumber(status.orderCount)}</strong>
                 <small>سفارش</small>
               </li>
             ))}

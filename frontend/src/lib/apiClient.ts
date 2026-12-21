@@ -15,7 +15,19 @@ import type {
   SyncConnectionError,
   VelocityReport
 } from "./types";
-import { demoKpis, demoOrders, demoReplenishment } from "./demoData";
+import {
+  demoKpis,
+  demoOrders,
+  demoReplenishment,
+  demoSalesReport,
+  demoConnections,
+  demoReturns,
+  demoCriticalStock,
+  demoPurchaseOrders,
+  demoListingHealth,
+  demoVelocity,
+  demoCustomers
+} from "./demoData";
 
 export class ApiClientError extends Error {}
 
@@ -85,52 +97,51 @@ export class ApiClient {
 
 
   async getSalesReport(): Promise<{ data: SalesReport; demo: boolean }> {
-    const empty: SalesReport = { byChannel: [], byStatus: [] };
-    if (!this.baseUrl) return { data: empty, demo: true };
+    if (!this.baseUrl) return { data: demoSalesReport, demo: true };
     try {
       const res = await this.fetchImpl(`${this.baseUrl}/api/dashboard/reports/sales?sellerId=${this.sellerId}`);
       if (!res.ok) throw new ApiClientError(`sales_report_http_${res.status}`);
       return { data: (await res.json()) as SalesReport, demo: false };
     } catch {
-      return { data: empty, demo: true };
+      return { data: demoSalesReport, demo: true };
     }
   }
 
 
   async getChannelConnections(): Promise<{ data: ChannelConnection[]; demo: boolean }> {
-    if (!this.baseUrl) return { data: [], demo: true };
+    if (!this.baseUrl) return { data: demoConnections, demo: true };
     try {
       const res = await this.fetchImpl(`${this.baseUrl}/api/connectors?sellerId=${this.sellerId}`);
       if (!res.ok) throw new ApiClientError(`connectors_http_${res.status}`);
       const body = (await res.json()) as { items: ChannelConnection[] };
       return { data: body.items, demo: false };
     } catch {
-      return { data: [], demo: true };
+      return { data: demoConnections, demo: true };
     }
   }
 
 
   async getReturns(): Promise<{ data: ReturnRequest[]; demo: boolean }> {
-    if (!this.baseUrl) return { data: [], demo: true };
+    if (!this.baseUrl) return { data: demoReturns, demo: true };
     try {
       const res = await this.fetchImpl(`${this.baseUrl}/api/returns?sellerId=${this.sellerId}`);
       if (!res.ok) throw new ApiClientError(`returns_http_${res.status}`);
       const body = (await res.json()) as { items: ReturnRequest[] };
       return { data: body.items, demo: false };
     } catch {
-      return { data: [], demo: true };
+      return { data: demoReturns, demo: true };
     }
   }
 
   async getCriticalStock(): Promise<{ data: CriticalStockItem[]; demo: boolean }> {
-    if (!this.baseUrl) return { data: [], demo: true };
+    if (!this.baseUrl) return { data: demoCriticalStock, demo: true };
     try {
       const res = await this.fetchImpl(`${this.baseUrl}/api/inventory/critical?sellerId=${this.sellerId}`);
       if (!res.ok) throw new ApiClientError(`critical_stock_http_${res.status}`);
       const body = (await res.json()) as { items: CriticalStockItem[] };
       return { data: body.items, demo: false };
     } catch {
-      return { data: [], demo: true };
+      return { data: demoCriticalStock, demo: true };
     }
   }
 
@@ -172,14 +183,14 @@ export class ApiClient {
   }
 
   async getPurchaseOrders(): Promise<{ data: PurchaseOrder[]; demo: boolean }> {
-    if (!this.baseUrl) return { data: [], demo: true };
+    if (!this.baseUrl) return { data: demoPurchaseOrders, demo: true };
     try {
       const res = await this.fetchImpl(`${this.baseUrl}/api/purchasing/orders?sellerId=${this.sellerId}`);
       if (!res.ok) throw new ApiClientError(`purchase_orders_http_${res.status}`);
       const body = (await res.json()) as { items: PurchaseOrder[] };
       return { data: body.items, demo: false };
     } catch {
-      return { data: [], demo: true };
+      return { data: demoPurchaseOrders, demo: true };
     }
   }
 
@@ -212,44 +223,35 @@ export class ApiClient {
   }
 
   async getListingHealth(): Promise<{ data: ListingHealthSummary; demo: boolean }> {
-    const empty: ListingHealthSummary = {
-      totalListings: 0,
-      healthy: 0,
-      withWarnings: 0,
-      withErrors: 0,
-      items: []
-    };
-    if (!this.baseUrl) return { data: empty, demo: true };
+    if (!this.baseUrl) return { data: demoListingHealth, demo: true };
     try {
       const res = await this.fetchImpl(`${this.baseUrl}/api/listing-health?sellerId=${this.sellerId}`);
       if (!res.ok) throw new ApiClientError(`listing_health_http_${res.status}`);
       return { data: (await res.json()) as ListingHealthSummary, demo: false };
     } catch {
-      return { data: empty, demo: true };
+      return { data: demoListingHealth, demo: true };
     }
   }
 
   async getVelocityReport(): Promise<{ data: VelocityReport; demo: boolean }> {
-    const empty: VelocityReport = { windowDays: 30, items: [] };
-    if (!this.baseUrl) return { data: empty, demo: true };
+    if (!this.baseUrl) return { data: demoVelocity, demo: true };
     try {
       const res = await this.fetchImpl(`${this.baseUrl}/api/analytics/velocity?sellerId=${this.sellerId}`);
       if (!res.ok) throw new ApiClientError(`velocity_http_${res.status}`);
       return { data: (await res.json()) as VelocityReport, demo: false };
     } catch {
-      return { data: empty, demo: true };
+      return { data: demoVelocity, demo: true };
     }
   }
 
   async getCustomerInsights(): Promise<{ data: CustomerInsights; demo: boolean }> {
-    const empty: CustomerInsights = { totalCustomers: 0, repeatCustomers: 0, repeatRate: 0, topCustomers: [] };
-    if (!this.baseUrl) return { data: empty, demo: true };
+    if (!this.baseUrl) return { data: demoCustomers, demo: true };
     try {
       const res = await this.fetchImpl(`${this.baseUrl}/api/analytics/customers?sellerId=${this.sellerId}`);
       if (!res.ok) throw new ApiClientError(`customers_http_${res.status}`);
       return { data: (await res.json()) as CustomerInsights, demo: false };
     } catch {
-      return { data: empty, demo: true };
+      return { data: demoCustomers, demo: true };
     }
   }
 
@@ -277,12 +279,25 @@ function stripUndefined(obj: OrderHubFilters): Record<string, string> {
   return out;
 }
 
-function filterDemoOrders(filters: OrderHubFilters): OrderHubRow[] {
+/**
+ * Mirrors the backend's date handling: a date-only bound (`YYYY-MM-DD`) covers
+ * the whole calendar day, so `to=2026-08-01` also includes orders placed later
+ * that day. Full ISO timestamps are compared as given.
+ */
+function dateBound(value: string, endOfDay: boolean): number {
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}Z` : value;
+  return new Date(iso).getTime();
+}
+
+export function filterDemoOrders(filters: OrderHubFilters): OrderHubRow[] {
+  const from = filters.from ? dateBound(filters.from, false) : undefined;
+  const to = filters.to ? dateBound(filters.to, true) : undefined;
   return demoOrders.filter((order) => {
     if (filters.channel && order.channelCode !== filters.channel) return false;
     if (filters.status && order.status !== filters.status) return false;
-    if (filters.from && order.placedAt < filters.from) return false;
-    if (filters.to && order.placedAt > filters.to) return false;
+    const placed = new Date(order.placedAt).getTime();
+    if (from !== undefined && placed < from) return false;
+    if (to !== undefined && placed > to) return false;
     return true;
   });
 }

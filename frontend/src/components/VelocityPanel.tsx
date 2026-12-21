@@ -1,12 +1,6 @@
+import { formatNumber, formatToman } from "@/lib/format";
+import { VELOCITY_STATUS_LABELS } from "@/lib/labels";
 import type { VelocityReport } from "@/lib/types";
-
-const STATUS_LABELS: Record<string, string> = {
-  fast: "پرفروش",
-  healthy: "متعادل",
-  slow: "کند",
-  dead: "راکد",
-  idle: "بدون موجودی"
-};
 
 export function VelocityPanel({ report }: { report: VelocityReport }) {
   if (report.items.length === 0) {
@@ -15,7 +9,7 @@ export function VelocityPanel({ report }: { report: VelocityReport }) {
 
   return (
     <div className="ops-panel">
-      <p className="ops-intro">سرعت فروش و روزهای باقی‌ماندهٔ موجودی در {report.windowDays.toLocaleString("fa-IR")} روز گذشته.</p>
+      <p className="ops-intro">سرعت فروش و روزهای باقی‌ماندهٔ موجودی در {formatNumber(report.windowDays)} روز گذشته.</p>
       <div className="ops-table-wrap">
         <table className="ops-table" aria-label="سرعت فروش کالاها">
           <thead>
@@ -25,11 +19,11 @@ export function VelocityPanel({ report }: { report: VelocityReport }) {
             {report.items.map((item) => (
               <tr key={item.skuId}>
                 <td><strong>{item.canonicalTitle}</strong><small>{item.internalCode}</small></td>
-                <td>{item.unitsSold.toLocaleString("fa-IR")}</td>
-                <td>{item.revenue.toLocaleString("fa-IR")} تومان</td>
-                <td>{item.quantityOnHand.toLocaleString("fa-IR")}</td>
-                <td>{item.daysOfCover === null ? "—" : `${item.daysOfCover.toLocaleString("fa-IR")} روز`}</td>
-                <td><span className={`ops-chip ops-chip-${item.status}`}>{STATUS_LABELS[item.status] ?? item.status}</span></td>
+                <td>{formatNumber(item.unitsSold)}</td>
+                <td>{formatToman(item.revenue)}</td>
+                <td>{formatNumber(item.quantityOnHand)}</td>
+                <td>{item.daysOfCover === null ? "—" : `${formatNumber(item.daysOfCover)} روز`}</td>
+                <td><span className={`ops-chip ops-chip-${item.status}`}>{VELOCITY_STATUS_LABELS[item.status] ?? item.status}</span></td>
               </tr>
             ))}
           </tbody>

@@ -28,31 +28,5 @@ export function prioritizeIssues(errors: SyncConnectionError[], health: ListingH
   return issues.sort((a, b) => Number(b.severity === "error") - Number(a.severity === "error"));
 }
 
-export const demoInboxSync: SyncConnectionError[] = [{
-  channelConnectionId: "demo-woo", channelCode: "woocommerce", channelDisplayName: "ووکامرس",
-  lastError: null, updatedAt: "2026-12-03T08:30:00Z"
-}];
-
-export const demoInboxHealth: ListingHealthSummary = {
-  totalListings: 3, healthy: 0, withErrors: 2, withWarnings: 1,
-  items: [
-    {
-      channelListingId: "demo-tea", channelCode: "basalam", channelDisplayName: "باسلام",
-      externalProductId: "NR-TEA-01", skuId: "demo-sku-tea", internalCode: "TEA-01", canonicalTitle: "چای بهارنارنج",
-      isActive: true, channelStock: 5, channelPrice: null, quantityOnHand: 0,
-      lastSyncedAt: "2026-12-03T07:00:00Z", issues: ["stock_mismatch", "active_out_of_stock"], severity: "error"
-    },
-    {
-      channelListingId: "demo-mug", channelCode: "woocommerce", channelDisplayName: "ووکامرس",
-      externalProductId: "NR-MUG-06", skuId: null, internalCode: null, canonicalTitle: "فنجان سفالی",
-      isActive: true, channelStock: 3, channelPrice: null, quantityOnHand: null,
-      lastSyncedAt: null, issues: ["unmatched"], severity: "error"
-    },
-    {
-      channelListingId: "demo-card", channelCode: "basalam", channelDisplayName: "باسلام",
-      externalProductId: "NR-CARD-02", skuId: "demo-sku-card", internalCode: "CARD-02", canonicalTitle: "کارت هدیه",
-      isActive: false, channelStock: 4, channelPrice: null, quantityOnHand: 4,
-      lastSyncedAt: "2026-12-03T07:00:00Z", issues: ["inactive_with_stock"], severity: "warning"
-    }
-  ]
-};
+// Demo inbox sources come from the shared demo scenario so every panel agrees.
+export { demoListingHealth as demoInboxHealth, demoSyncErrors as demoInboxSync } from "./demoData";
