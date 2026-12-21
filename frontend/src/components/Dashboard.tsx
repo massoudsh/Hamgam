@@ -1,99 +1,73 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiClient } from "@/lib/apiClient";
-import type { ChannelConnection, CriticalStockItem, DashboardKpis, OrderHubFilters as Filters, OrderHubRow, ReturnRequest, SalesReport as SalesReportData, SyncConnectionError } from "@/lib/types";
+import { formatNumber } from "@/lib/format";
+import type { ChannelConnection, CriticalStockItem, DashboardKpis, OrderHubFilters as Filters, OrderHubRow, ReturnRequest, SalesReport as SalesReportData } from "@/lib/types";
+import { useIssueInbox } from "@/lib/useIssueInbox";
+import { IssueInbox } from "./IssueInbox";
 import { ThemeControl } from "./ThemeControl";
 import { ReturnRegistration } from "./ReturnRegistration";
 import { SalesReport } from "./SalesReport";
 import { ChannelConnections } from "./ChannelConnections";
 import { ReturnHistory } from "./ReturnHistory";
 import { CriticalStockAlerts } from "./CriticalStockAlerts";
-import { SyncConnectionErrors } from "./SyncConnectionErrors";
 import { KpiCards } from "./KpiCards";
 import { OrderHubFilters } from "./OrderHubFilters";
 import { OrderHubTable } from "./OrderHubTable";
+import { OperationsWorkspace } from "./OperationsWorkspace";
 
 const DEMO_SELLER_ID = "00000000-0000-0000-0000-000000000000";
+
+const NAV_ITEMS = [
+  { id: "dashboard", index: "۰۱", label: "داشبورد" },
+  { id: "orders", index: "۰۲", label: "سفارش‌ها" },
+  { id: "inventory", index: "۰۳", label: "موجودی" },
+  { id: "channels", index: "۰۴", label: "کانال‌های فروش" },
+  { id: "operations", index: "۰۵", label: "عملیات" },
+  { id: "reports", index: "۰۶", label: "گزارش‌ها" },
+  { id: "fix-today", index: "۰۷", label: "نیازمند رسیدگی" }
+] as const;
+
+type NavId = (typeof NAV_ITEMS)[number]["id"];
+
+function isNavId(value: string): value is NavId {
+  return NAV_ITEMS.some((item) => item.id === value);
+}
 
 export function Dashboard() {
   const client = useMemo(() => new ApiClient({ sellerId: DEMO_SELLER_ID }), []);
   const [filters, setFilters] = useState<Filters>({});
   const [kpis, setKpis] = useState<DashboardKpis | null>(null);
   const [orders, setOrders] = useState<OrderHubRow[]>([]);
-  const [connectionErrors, setConnectionErrors] = useState<SyncConnectionError[]>([]);
+  const { health, ...inbox } = useIssueInbox(client);
   const [criticalStock, setCriticalStock] = useState<CriticalStockItem[]>([]);
   const [returns, setReturns] = useState<ReturnRequest[]>([]);
   const [connections, setConnections] = useState<ChannelConnection[]>([]);
   const [salesReport, setSalesReport] = useState<SalesReportData>({ byChannel: [], byStatus: [] });
   const [isDemo, setIsDemo] = useState(client.isDemoMode);
   const [loading, setLoading] = useState(true);
+  const [activeSection, setActiveSection] = useState<NavId>("dashboard");
 
+  // One parallel load for every dashboard section. Any section that fell back
+  // to demo data flips the demo badge so the merchant always knows.
   useEffect(() => {
     let cancelled = false;
-    client.getDashboardKpis().then(({ data, demo }) => {
+    Promise.all([
+      client.getDashboardKpis(),
+      client.getCriticalStock(),
+      client.getReturns(),
+      client.getChannelConnections(),
+      client.getSalesReport()
+    ]).then(([kpiResult, stockResult, returnResult, connectionResult, reportResult]) => {
       if (cancelled) return;
-      setKpis(data);
-      setIsDemo(demo);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [client]);
-
-  useEffect(() => {
-    let cancelled = false;
-    client.getSyncConnectionErrors().then(({ data, demo }) => {
-      if (cancelled) return;
-      setConnectionErrors(data);
-      setIsDemo((prev) => prev || demo);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [client]);
-  useEffect(() => {
-    let cancelled = false;
-    client.getCriticalStock().then(({ data, demo }) => {
-      if (cancelled) return;
-      setCriticalStock(data);
-      setIsDemo((prev) => prev || demo);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [client]);
-
-  useEffect(() => {
-    let cancelled = false;
-    client.getReturns().then(({ data, demo }) => {
-      if (cancelled) return;
-      setReturns(data);
-      setIsDemo((prev) => prev || demo);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [client]);
-
-  useEffect(() => {
-    let cancelled = false;
-    client.getChannelConnections().then(({ data, demo }) => {
-      if (cancelled) return;
-      setConnections(data);
-      setIsDemo((prev) => prev || demo);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [client]);
-
-  useEffect(() => {
-    let cancelled = false;
-    client.getSalesReport().then(({ data, demo }) => {
-      if (cancelled) return;
-      setSalesReport(data);
-      setIsDemo((prev) => prev || demo);
+      setKpis(kpiResult.data);
+      setCriticalStock(stockResult.data);
+      setReturns(returnResult.data);
+      setConnections(connectionResult.data);
+      setSalesReport(reportResult.data);
+      if ([kpiResult, stockResult, returnResult, connectionResult, reportResult].some((r) => r.demo)) setIsDemo(true);
     });
     return () => {
       cancelled = true;
@@ -106,13 +80,40 @@ export function Dashboard() {
     client.getOrderHub(filters).then(({ data, demo }) => {
       if (cancelled) return;
       setOrders(data);
-      setIsDemo((prev) => prev || demo);
+      if (demo) setIsDemo(true);
       setLoading(false);
     });
     return () => {
       cancelled = true;
     };
   }, [client, filters]);
+
+  // Highlight the sidebar link for the section currently in view / last clicked.
+  useEffect(() => {
+    const syncFromHash = () => {
+      const hash = window.location.hash.slice(1);
+      if (isNavId(hash)) setActiveSection(hash);
+    };
+    syncFromHash();
+    window.addEventListener("hashchange", syncFromHash);
+    return () => window.removeEventListener("hashchange", syncFromHash);
+  }, []);
+
+  const refreshOrders = useCallback(() => {
+    client.getOrderHub(filters).then(({ data, demo }) => {
+      setOrders(data);
+      if (demo) setIsDemo(true);
+    });
+  }, [client, filters]);
+
+  const refreshCriticalStock = useCallback(() => {
+    client.getCriticalStock().then(({ data, demo }) => {
+      setCriticalStock(data);
+      if (demo) setIsDemo(true);
+    });
+  }, [client]);
+
+  const orderCountLabel = formatNumber(orders.length);
 
   return (
     <div dir="rtl" className="app-shell">
@@ -122,15 +123,23 @@ export function Dashboard() {
           <strong>همگام</strong>
           <span>مدیریت هوشمند فروش</span>
         </div>
-        <nav className="main-nav">
-          <a className="nav-item nav-item-active" href="#dashboard"><span className="nav-index" aria-hidden="true">۰۱</span>داشبورد</a>
-          <a className="nav-item" href="#orders"><span className="nav-index" aria-hidden="true">۰۲</span>سفارش‌ها <span className="nav-count">{orders.length.toLocaleString("fa-IR")}</span></a>
-          <a className="nav-item" href="#inventory"><span className="nav-index" aria-hidden="true">۰۳</span>موجودی</a>
-          <a className="nav-item" href="#channels"><span className="nav-index" aria-hidden="true">۰۴</span>کانال‌های فروش</a>
-          <a className="nav-item" href="#reports"><span className="nav-index" aria-hidden="true">۰۵</span>گزارش‌ها</a>
+        <nav className="main-nav" aria-label="بخش‌های داشبورد">
+          {NAV_ITEMS.map((item) => (
+            <a
+              key={item.id}
+              className={`nav-item ${activeSection === item.id ? "nav-item-active" : ""}`}
+              href={`#${item.id}`}
+              aria-current={activeSection === item.id ? "location" : undefined}
+              onClick={() => setActiveSection(item.id)}
+            >
+              <span className="nav-index" aria-hidden="true">{item.index}</span>
+              {item.label}
+              {item.id === "orders" && <span className="nav-count">{orderCountLabel}</span>}
+            </a>
+          ))}
         </nav>
         <div className="sidebar-footer">
-          <div className="avatar">ف</div>
+          <div className="avatar" aria-hidden="true">ف</div>
           <div><strong>فروشگاه شما</strong><span>پنل فروشنده</span></div>
         </div>
       </aside>
@@ -139,12 +148,13 @@ export function Dashboard() {
         <header className="topbar">
           <div>
             <p className="eyebrow">نمای کلی کسب‌وکار</p>
-            <h1>سلام، خوش آمدید</h1>
-            <p className="header-subtitle">وضعیت فروش و موجودی خود را یک‌جا دنبال کنید.</p>
+            <h1>سلام، به همگام خوش آمدید</h1>
+            <p className="header-subtitle">سفارش‌ها، موجودی و کانال‌های فروش‌تان را یک‌جا ببینید و کارهای امروز را سریع‌تر تمام کنید.</p>
           </div>
           <div className="topbar-actions">
-            {isDemo && <span className="demo-badge" role="status">حالت نمایشی</span>}
+            {isDemo && <span className="demo-badge" role="status" title="داده‌های واقعی در دسترس نیست؛ بخشی از اطلاعات نمایشی است.">حالت نمایشی</span>}
             <ThemeControl />
+            <Link className="notification-button" href="/studio">آزمایشگاه فروش <span aria-hidden="true">↗</span></Link>
             <a className="notification-button" href="#orders">مشاهده سفارش‌ها <span aria-hidden="true">↙</span></a>
           </div>
         </header>
@@ -162,23 +172,37 @@ export function Dashboard() {
                 <p className="eyebrow">مدیریت سفارش</p>
                 <h2>آخرین سفارش‌ها</h2>
               </div>
-              <span className="result-count">{orders.length.toLocaleString("fa-IR")} سفارش</span>
+              <span className="result-count">{orderCountLabel} سفارش</span>
             </div>
             <OrderHubFilters value={filters} onChange={setFilters} />
             {loading ? <div className="table-loading" role="status">در حال دریافت سفارش‌ها…</div> : <OrderHubTable orders={orders} />}
           </section>
+          <IssueInbox {...inbox} />
+          <OperationsWorkspace
+            health={health}
+            healthLoading={inbox.loading}
+            client={client}
+            orders={orders}
+            isDemo={isDemo}
+            onOrdersChanged={() => {
+              refreshOrders();
+              refreshCriticalStock();
+            }}
+          />
           <div className="dashboard-panels">
             <CriticalStockAlerts items={criticalStock} />
             <ChannelConnections connections={connections} />
-            <SyncConnectionErrors errors={connectionErrors} />
             <SalesReport report={salesReport} />
             <ReturnRegistration
               client={client}
               orders={orders}
               isDemo={isDemo}
               onCreated={() => {
-                client.getReturns().then(({ data }) => setReturns(data));
-                client.getOrderHub(filters).then(({ data }) => setOrders(data));
+                client.getReturns().then(({ data, demo }) => {
+                  setReturns(data);
+                  if (demo) setIsDemo(true);
+                });
+                refreshOrders();
               }}
             />
             <ReturnHistory returns={returns} />

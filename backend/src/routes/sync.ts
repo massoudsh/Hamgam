@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { QueryExecutor } from "../db/pool.js";
 import { syncInventoryToChannels, listSyncJobs, listConnectionErrors } from "../domain/listingSync.js";
 import { createConnectorForChannel } from "../connectors/factory.js";
+import { sellerQuerySchema } from "./schemas.js";
 
 export function syncRouter(db: QueryExecutor): Router {
   const router = Router();
@@ -20,9 +21,7 @@ export function syncRouter(db: QueryExecutor): Router {
 
   router.get("/sync/jobs", async (req, res, next) => {
     try {
-      const { sellerId, status } = z
-        .object({ sellerId: z.string().uuid(), status: z.string().optional() })
-        .parse(req.query);
+      const { sellerId, status } = sellerQuerySchema.extend({ status: z.string().optional() }).parse(req.query);
       const jobs = await listSyncJobs(db, sellerId, { status });
       res.json({ jobs });
     } catch (err) {
@@ -33,7 +32,7 @@ export function syncRouter(db: QueryExecutor): Router {
   // Powers the "connection error resolution" page.
   router.get("/sync/connection-errors", async (req, res, next) => {
     try {
-      const { sellerId } = z.object({ sellerId: z.string().uuid() }).parse(req.query);
+      const { sellerId } = sellerQuerySchema.parse(req.query);
       const errors = await listConnectionErrors(db, sellerId);
       res.json({ errors });
     } catch (err) {

@@ -85,6 +85,24 @@ describe("ApiClient", () => {
   });
 
 
+  it("treats a date-only filter bound as the whole day for demo orders", async () => {
+    const client = new ApiClient({ sellerId: "s1" });
+    const { data } = await client.getOrderHub({ from: "2026-07-31", to: "2026-07-31" });
+    expect(data.map((order) => order.id)).toEqual(["demo-3"]);
+  });
+
+  it("serves a consistent demo scenario across every panel", async () => {
+    const client = new ApiClient({ sellerId: "s1" });
+    expect((await client.getCriticalStock()).data.length).toBeGreaterThan(0);
+    expect((await client.getReturns()).data.length).toBeGreaterThan(0);
+    expect((await client.getChannelConnections()).data.length).toBeGreaterThan(0);
+    expect((await client.getSalesReport()).data.byChannel.length).toBeGreaterThan(0);
+    expect((await client.getListingHealth()).data.items.length).toBeGreaterThan(0);
+    expect((await client.getVelocityReport()).data.items.length).toBeGreaterThan(0);
+    expect((await client.getCustomerInsights()).data.topCustomers.length).toBeGreaterThan(0);
+    expect((await client.getPurchaseOrders()).data.length).toBeGreaterThan(0);
+  });
+
   it("filters demo orders by channel", async () => {
     const client = new ApiClient({ sellerId: "s1" });
     const { data } = await client.getOrderHub({ channel: "basalam" });

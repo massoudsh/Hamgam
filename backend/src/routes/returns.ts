@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import type { QueryExecutor } from "../db/pool.js";
 import { createReturn, listReturns } from "../domain/returns.js";
+import { sellerQuerySchema } from "./schemas.js";
 
 const returnSchema = z.object({
   sellerId: z.string().uuid(),
@@ -21,7 +22,6 @@ const returnSchema = z.object({
     })
 });
 
-const listSchema = z.object({ sellerId: z.string().uuid() });
 
 export function returnsRouter(db: QueryExecutor): Router {
   const router = Router();
@@ -37,7 +37,7 @@ export function returnsRouter(db: QueryExecutor): Router {
 
   router.get("/returns", async (req, res, next) => {
     try {
-      const returns = await listReturns(db, listSchema.parse(req.query).sellerId);
+      const returns = await listReturns(db, sellerQuerySchema.parse(req.query).sellerId);
       res.json({ items: returns });
     } catch (err) {
       next(err);
