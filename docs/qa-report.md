@@ -6,12 +6,12 @@
 
 | بخش | دستور | نتیجه |
 |---|---|---|
-| بک‌اند — تست‌ها | `cd backend && npm test` | ⚠️ ۴۴ تست در ۱۱ فایل شناسایی شد؛ اجرای مجدد در این محیط ممکن نیست چون وابستگی `vitest` نصب نیست |
-| بک‌اند — typecheck | `npm run typecheck` | ⏭️ اجرا نشده؛ وابستگی‌های توسعه نصب نیستند |
-| بک‌اند — build (tsc) | `npm run build` | ⏭️ باید روی سرور SSH اجرا و تأیید شود |
-| فرانت‌اند — تست‌ها | `cd frontend && npm test` | ⚠️ ۱۰ تست در ۴ فایل شناسایی شد؛ اجرای مجدد در این محیط ممکن نیست چون وابستگی `vitest` نصب نیست |
-| فرانت‌اند — typecheck | `npm run typecheck` | ⏭️ اجرا نشده؛ وابستگی‌های توسعه نصب نیستند |
-| فرانت‌اند — build (`next build`) | — | ⏭️ **اجرا نشده در کانتینر توسعه** طبق سیاست پلتفرم (بیلد سنگین فقط روی سرور SSH). Typecheck + تست واحد جایگزین اعتبارسنجی محلی شده‌اند. |
+| بک‌اند — تست‌ها | `cd backend && npm test` | ✅ ۷۰ تست در ۱۴ فایل، همه پاس |
+| بک‌اند — typecheck | `npm run typecheck` | ✅ پاس |
+| بک‌اند — build (tsc) | `npm run build` | ✅ پاس |
+| فرانت‌اند — تست‌ها | `cd frontend && npm test` | ✅ ۳۹ تست در ۱۰ فایل، همه پاس |
+| فرانت‌اند — typecheck | `npm run typecheck` | ✅ پاس (در `next build`) |
+| فرانت‌اند — build (`next build`) | `npm run build` | ✅ بیلد production پاس؛ فقط هشدار cache serialization در Webpack دیده شد |
 
 ## ۲. اعتبارسنجی نامتغیرهای امنیتی/دامنه (طبق acceptance criteria ایشو #۵)
 
@@ -25,7 +25,8 @@
 | Retry کانکتورها | `retry-and-limiter.test.ts` (`withRetry` با backoff نمایی) + `woocommerce.test.ts` (تست شکست ۵۰۳ سپس موفقیت) | ✅ |
 | رفتار RTL | `layout.tsx` با `dir="rtl" lang="fa"`؛ کامپوننت‌ها (`OrderHubFilters`, `OrderHubTable`) با متن فارسی رندر و در تست‌های jsdom بررسی شده‌اند. **بازبینی بصری واقعی (مرورگر) طبق سیاست پلتفرم انجام نشده** — فقط بررسی ساختاری/DOM. | ⚠️ ساختاری تأیید شده، بصری ارزیابی‌نشده |
 | فیلتر Order Hub | `orders.test.ts` (backend، فیلتر status/channel/date سمت DB) + `OrderHubFilters.test.tsx` + `apiClient.test.ts` (فیلتر سمت دمو) | ✅ |
-| Migration/schema smoke test | هر فایل تست از `tests/testDb.ts` استفاده می‌کند که migration واقعی SQL (`migrations/001_init.sql`) را روی یک Postgres شبیه‌سازی‌شده (`pg-mem`) اجرا می‌کند — یعنی هر اجرای تست یک migration smoke test هم هست | ✅ |
+| Migration/schema smoke test | تست‌ها migration SQL را با `pg-mem` اجرا می‌کنند؛ علاوه بر آن `npm run migrate` روی پایگاه‌دادهٔ موقت PostgreSQL واقعی موفق شد | ✅ |
+| Local runtime smoke | بک‌اند production روی پورت موقت اجرا شد (`GET /health` → ۲۰۰) و فرانت‌اند production (`GET /` → ۲۰۰)؛ دیتابیس محلی پس از بررسی حذف شد | ✅ |
 
 ## ۳. Traceability نسبت به `docs/prd.md` (فیچرهای MoSCoW)
 
@@ -52,8 +53,8 @@
 3. **فرضیات Basalam** — مسیرهای REST تأییدنشده؛ باید قبل از اتصال فروشنده واقعی با Sandbox تست شود (جزئیات: `backend/src/connectors/basalam.ts`).
 4. **ریسک‌های scope باقی‌مانده:** اتصال OAuth واقعی باسلام، صفحه تنظیمات کلید ووکامرس، اعلان فعال low-stock و مدل AI واقعی برای F4 هنوز کامل نیستند.
 5. **CVEهای شناخته‌شده Next.js 14.2.35** — ارتقا نیازمند تست کامل جداگانه است.
-6. **بیلد production فرانت‌اند** طبق سیاست پلتفرم روی سرور SSH اجرا و اعتبارسنجی نهایی شود (نه صرفاً typecheck+unit test داخل کانتینر).
+6. **Docker image smoke** در این اجرا کامل نشد: Docker Buildx نتوانست manifest ایمیج `node:20.14.0-alpine` را از رجیستری resolve کند؛ اجرای production مستقیم با Node محلی موفق بود.
 
 ## نتیجه‌گیری
 
-هسته حیاتی PRD — جلوگیری از overselling با idempotency و optimistic concurrency، tenant isolation، sync خودکار کانال‌ها، matching قانون‌محور، مرجوعی و Order Hub یکپارچه — پیاده شده است. اجرای مجدد تست‌ها و typecheck در این محیط به‌دلیل نبود وابستگی‌ها ممکن نبود؛ بیلد production فرانت‌اند همچنان باید روی سرور SSH تأیید شود. ریسک‌های باقی‌مانده در بخش ۴ ثبت شده‌اند.
+هسته حیاتی vertical slice — جلوگیری از overselling با idempotency و optimistic concurrency، tenant isolation، sync خودکار کانال‌ها، matching قانون‌محور، مرجوعی و Order Hub یکپارچه — با ۱۰۹ تست، typecheck و بیلدهای production تأیید شد. Migration روی PostgreSQL محلی و smoke routeهای بک‌اند/فرانت‌اند نیز موفق بودند. هیچ defect بحرانی/بالایی در این دور QA پیدا نشد؛ شکاف‌های Must/Should و ریسک‌های عملیاتی باقی‌مانده در جدول traceability و بخش ۴ صریح ثبت شده‌اند. Docker image build به‌دلیل resolve نشدن manifest از رجیستری در این محیط تأیید نشد.
