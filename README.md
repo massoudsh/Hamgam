@@ -74,6 +74,29 @@ docker compose ps                # وضعیت و سلامت سرویس‌ها
 docker compose logs -f backend   # لاگ API
 ```
 
+اگر در ترمینال این خطا را دیدید:
+
+```
+no configuration file provided: not found
+```
+
+یعنی دستور در پوشه‌ای اجرا شده که `docker-compose.yml` در آن نیست (Docker Compose فایل را فقط در پوشهٔ جاری و والدهایش یا با `-f` پیدا می‌کند). راه‌حل قطعی، اجرای اسکریپت راه‌انداز از هر مسیری است:
+
+```bash
+./scripts/docker-stack.sh up -d --build
+./scripts/docker-stack.sh ps
+```
+
+یا اجرا از ریشهٔ مخزن که فایل در آن است:
+
+```bash
+cd ~/MyProjects/hamgam
+ls docker-compose.yml            # باید همین فایل را ببینید
+docker compose -f docker-compose.yml up -d --build
+```
+
+نکته: `docker builder prune` فقط کش build را پاک می‌کند و ربطی به پیدا شدن `docker-compose.yml` ندارد؛ خطای «فایل پیدا نشد» را رفع نمی‌کند.
+
 پس از آماده‌شدن: داشبورد `http://localhost:3000`، API `http://localhost:4000/health` و دیتابیس `localhost:5432`.
 
 دستورهای روزمره:
