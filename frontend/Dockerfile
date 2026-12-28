@@ -1,13 +1,17 @@
 # syntax=docker/dockerfile:1
 
+# Node 20 LTS (CI uses 20.14.0; this tag tracks the maintained 20.x Alpine line and
+# ships manifests for linux/amd64 and linux/arm64). Override with --build-arg NODE_IMAGE=...
+ARG NODE_IMAGE=node:20-alpine
+
 # ---- deps: install locked dependencies ----
-FROM node:20.14.0-alpine AS deps
+FROM ${NODE_IMAGE} AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
 # ---- build: produce a standalone Next.js server ----
-FROM node:20.14.0-alpine AS build
+FROM ${NODE_IMAGE} AS build
 WORKDIR /app
 # NEXT_PUBLIC_* values are inlined at build time, so the API URL must be known here.
 ARG NEXT_PUBLIC_API_URL=http://localhost:4000
@@ -18,7 +22,7 @@ COPY . .
 RUN npm run build
 
 # ---- runtime: only the standalone output and static assets ----
-FROM node:20.14.0-alpine AS runtime
+FROM ${NODE_IMAGE} AS runtime
 ENV NODE_ENV=production \
     PORT=3000 \
     HOSTNAME=0.0.0.0 \
