@@ -50,4 +50,19 @@ Seller browser <---- REST API ----> Backend <----> PostgreSQL
 
 ## Operational path
 
-Run backend tests, type checking, and build from `backend/`. Run frontend tests, type checking, and the production build from `frontend/`. CI runs these checks for pushes and pull requests targeting `main`.
+Run backend lint, tests, type checking, and build from `backend/`. Run frontend lint, tests, type checking, and the production build from `frontend/`. CI runs these checks for pushes and pull requests targeting `main`, alongside gitleaks secret scanning, a CycloneDX SBOM artifact, CodeQL static analysis, and the Docker image builds.
+
+## Observability
+
+- `observabilityMiddleware` (`backend/src/middleware/observability.ts`) writes one JSON line per HTTP request to stdout with method, path (query stripped), status, duration, `requestId`, and W3C `traceId`.
+- `x-request-id` is echoed to the client; `traceparent` is accepted and its trace id echoed as `x-trace-id` for OpenTelemetry-compatible correlation.
+- `withDbSpan` records operation-level database durations. `LOG_REQUESTS=false` disables logging.
+- Request bodies, authorization headers, credentials, and customer phone numbers are never logged. Details: [docs/logging.md](docs/logging.md).
+
+## Threat model
+
+Assets, trust boundaries, covered threats, and the remaining gaps (no real authentication, unencrypted channel credentials, no webhook signature verification, no rate limiting) are summarized in [docs/threat-model.md](docs/threat-model.md). The migration plan for authentication and credential encryption is in [docs/auth-plan.md](docs/auth-plan.md); these must be completed before a public deployment.
+
+## Inventory source of truth
+
+`inventory.quantity_on_hand` per master SKU is the single source of truth. `channel_listing.channel_stock` is only the last value reported by a channel and is used for reconciliation, never as authority. Conflict-resolution rules are documented in [docs/inventory-source-of-truth.md](docs/inventory-source-of-truth.md).

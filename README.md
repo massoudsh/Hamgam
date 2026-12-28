@@ -9,6 +9,13 @@
 - [معماری فنی](docs/architecture.md)
 - [معماری و جریان داده](ARCHITECTURE.md)
 - [اسکیمای دیتابیس](docs/database-schema.md)
+- [مدل تهدید یک‌صفحه‌ای](docs/threat-model.md)
+- [لاگ ساختاریافته و ردیابی](docs/logging.md)
+- [قواعد منبع حقیقت موجودی](docs/inventory-source-of-truth.md)
+- [طرح احراز هویت](docs/auth-plan.md)
+- [سازگاری کانال‌ها](docs/channel-compatibility.md)
+- [راهنمای پایلوت](docs/pilot-runbook.md) · [برنامهٔ GTM](docs/go-to-market.md) · [چک‌لیست راه‌اندازی](docs/launch-epic.md)
+- [برنامهٔ QA و چک‌لیست‌های دستی](docs/qa-plan.md)
 
 ## ساختار مخزن
 
@@ -16,6 +23,15 @@
 backend/    API نود+تایپ‌اسکریپت — inventory idempotent، Order Hub، کانکتورهای Basalam/WooCommerce/Instagram
 frontend/   داشبورد RTL Next.js — KPI Cards + Order Hub (با حالت نمایشی/دمو تا اتصال کامل بک‌اند)
 docs/       PRD، معماری، اسکیمای دیتابیس
+```
+
+## متغیرهای محیطی
+
+همهٔ متغیرهای قابل تنظیم در [`.env.example`](.env.example) ریشه فهرست شده‌اند؛ هیچ مقدار واقعی secret در مخزن نیست. برای توسعهٔ محلی:
+
+```bash
+cp .env.example backend/.env        # DATABASE_URL را با دیتابیس محلی تنظیم کنید
+cp frontend/.env.example frontend/.env.local
 ```
 
 ## شروع سریع توسعه
@@ -92,11 +108,27 @@ docker compose up -d --build backend   # بازسازی فقط یک سرویس
 ## تست
 
 ```bash
-cd backend  && npm ci && npm test && npm run typecheck && npm run build
-cd frontend && npm ci && npm test && npm run typecheck && npm run build
+cd backend  && npm ci && npm run lint && npm test && npm run typecheck && npm run build
+cd frontend && npm ci && npm run lint && npm test && npm run typecheck && npm run build
 ```
 
 تست‌های بک‌اند به PostgreSQL واقعی نیاز ندارند (از `pg-mem` برای اجرای SQL واقعی migration بدون سرور دیتابیس استفاده می‌شود). تست‌های فرانت‌اند با jsdom اجرا می‌شوند، نه مرورگر واقعی. همین بررسی‌ها برای push و pull request به شاخهٔ `main` در GitHub Actions نیز اجرا می‌شوند. CodeQL تحلیل ایستای JavaScript/TypeScript را روی همان رویدادها و هر هفته اجرا می‌کند؛ Dependabot نیز وابستگی‌های npm هر دو workspace را هفتگی بررسی می‌کند.
+
+در CI علاوه بر lint/test/typecheck/build دو بررسی امنیتی هم اجرا می‌شود: `gitleaks` برای جلوگیری از ورود secret به مخزن و `anchore/sbom-action` برای تولید و آپلود SBOM (CycloneDX JSON) به‌عنوان artifact.
+
+## مسیرهای تازه‌تر sync، onboarding و ممیزی
+
+| مسیر | کاربرد |
+|---|---|
+| `GET /api/connectors/catalog` | مشخصات کانال‌ها و فیلدهای credential لازم برای اتصال |
+| `POST /api/connectors/:channelCode/connect` · `POST /api/connectors/:connectionId/disconnect` | چرخهٔ عمر اتصال کانال |
+| `POST /api/connectors/:connectionId/listings/import` · `POST /api/connectors/:connectionId/orders/import` | واردسازی اولیهٔ آگهی و سفارش |
+| `GET /api/sync/metrics` · `GET /api/sync/jobs/:jobId` · `POST /api/sync/jobs/:jobId/retry` | متریک همگام‌سازی، مشاهدهٔ job و تلاش مجدد idempotent |
+| `POST /api/sync/reconcile` | پیش‌نمایش/اعمال همگام‌سازی مجدد آگهی‌ها با موجودی اصلی |
+| `GET /api/orders/:orderId/history` | تاریخچهٔ تغییرات وضعیت سفارش |
+| `POST/GET /api/skus` | ساخت و فهرست SKU برای onboarding و موجودی اولیه |
+
+مسیرهای قبلی (`POST /api/sync/inventory/:skuId`، `POST /api/returns`، `PATCH /api/orders/:orderId/status` و ...) حفظ شده‌اند. گزارش‌های ساختاریافته به‌صورت JSON در stdout چاپ می‌شوند و `x-request-id`/`x-trace-id` را در پاسخ echo می‌کنند — جزئیات در [`docs/logging.md`](docs/logging.md).
 
 ## ارزیابی امنیت و AI
 
@@ -104,6 +136,12 @@ cd frontend && npm ci && npm test && npm run typecheck && npm run build
 
 ## محدودیت‌ها و ریسک‌های باقی‌مانده
 - **Basalam connector**: مسیرهای REST بر پایه فرض مستند در `docs/architecture.md` هستند و با اکانت واقعی/Sandbox تأیید نشده‌اند (جزئیات در `backend/src/connectors/basalam.ts`).
-- **AI SKU Matching** (F4 در PRD) پیاده‌سازی نشده؛ ستون‌های `channel_listing.match_status` و جدول `sku_match_suggestion` در schema آماده‌اند اما matching engine خارج از scope این نسخه است.
+- **AI SKU Matching** (F4 در PRD): موتور تطبیق قانون‌محور با امتیازدهی و تأیید/رد فروشنده پیاده‌سازی شده است، اما مدل زبانی/یادگیری ماشین واقعی برای تطبیق وجود ندارد؛ ستون‌های `channel_listing.match_status` و جدول `sku_match_suggestion` محل توسعهٔ آیندهٔ آن هستند.
 - **Auth واقعی** پیاده نشده؛ فعلاً `sellerId` به‌صورت پارامتر/مقدار دمو استفاده می‌شود.
 - **Next.js 14.2.35** (آخرین پچ امن خط 14) چند CVE شناخته‌شده دارد که فقط در Next 15/16 (major) رفع شده‌اند؛ جزئیات در `frontend/README.md`.
+- **احراز هویت و رمزنگاری**: auth واقعی وجود ندارد و credentials کانال‌ها رمزنگاری‌نشده‌اند؛ پیش از استقرار عمومی [طرح احراز هویت](docs/auth-plan.md) باید اجرا شود.
+- **محدودیت‌های کانال‌ها و محصول**: جدول دقیق در [docs/channel-compatibility.md](docs/channel-compatibility.md)؛ ارسال خودکار کد رهگیری به کانال‌ها و چند انبار پشتیبانی نمی‌شود.
+
+## مجوز
+
+این پروژه تحت مجوز [MIT](LICENSE) منتشر می‌شود.
