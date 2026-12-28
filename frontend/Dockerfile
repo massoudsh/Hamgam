@@ -4,20 +4,18 @@
 # ships manifests for linux/amd64 and linux/arm64). Override with --build-arg NODE_IMAGE=...
 ARG NODE_IMAGE=node:20-alpine
 
-# ---- deps: install locked dependencies ----
-FROM ${NODE_IMAGE} AS deps
-WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund
-
-# ---- build: produce a standalone Next.js server ----
+# ---- build: install locked dependencies and produce a standalone Next.js server ----
 FROM ${NODE_IMAGE} AS build
 WORKDIR /app
 # NEXT_PUBLIC_* values are inlined at build time, so the API URL must be known here.
 ARG NEXT_PUBLIC_API_URL=http://localhost:4000
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
     NEXT_TELEMETRY_DISABLED=1
-COPY --from=deps /app/node_modules ./node_modules
+COPY package.json package-lock.json ./
+# The npm ci cache is keyed only on these two files. This stage installs into
+# its own layer, so a stale cached node_modules from an older multi-stage
+# Dockerfile can no longer hide the `next` binary from `npm run build`.
+RUN npm ci --no-audit --no-fund
 COPY . .
 RUN npm run build
 

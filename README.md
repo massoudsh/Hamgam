@@ -97,6 +97,26 @@ docker compose -f docker-compose.yml up -d --build
 
 نکته: `docker builder prune` فقط کش build را پاک می‌کند و ربطی به پیدا شدن `docker-compose.yml` ندارد؛ خطای «فایل پیدا نشد» را رفع نمی‌کند.
 
+اگر build فرانت‌اند با این خطا متوقف شد:
+
+```text
+> next build
+sh: next: not found
+```
+
+یعنی در مرحلهٔ build، وابستگی‌های `frontend` در دسترس نبوده‌اند. این حالت معمولاً از کش قدیمی `deps` (از نسخهٔ چندمرحله‌ای قبلی Dockerfile) می‌آید. Dockerfile فعلی `npm ci` و `npm run build` را در همان مرحلهٔ build اجرا می‌کند؛ برای پاک‌کردن کش کهنهٔ ایمیج و ساخت دوباره:
+
+```bash
+docker compose build --no-cache frontend
+docker compose up -d --build
+```
+
+اگر خواستید فقط همان سرویس فرانت‌اند بازسازی و اجرا شود:
+
+```bash
+docker compose up -d --build frontend
+```
+
 پس از آماده‌شدن: داشبورد `http://localhost:3000`، API `http://localhost:4000/health` و دیتابیس `localhost:5432`.
 
 دستورهای روزمره:
