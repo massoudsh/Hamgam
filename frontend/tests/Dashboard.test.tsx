@@ -14,6 +14,8 @@ describe("dashboard workspace", () => {
     render(<Dashboard />);
     const orders = await screen.findByRole("region", { name: "مرکز سفارش‌ها" });
     await screen.findByRole("region", { name: "شاخص‌های کلیدی" });
+    expect(screen.getByRole("region", { name: "سلامت همگام‌سازی" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "شروع سریع فروش چندکاناله" })).toBeInTheDocument();
     const main = screen.getByRole("main");
     expect(main).toHaveAttribute("id", "main-content");
     expect(within(main).getByRole("heading", { name: "همه‌چیز، هماهنگ." })).toBeInTheDocument();

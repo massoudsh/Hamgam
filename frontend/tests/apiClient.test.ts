@@ -110,4 +110,27 @@ describe("ApiClient", () => {
     expect(data.length).toBeGreaterThan(0);
     expect(data.length).toBeLessThan(demoOrders.length);
   });
+
+  it("connects a channel and imports listings and orders through lifecycle endpoints", async () => {
+    const connection = { id: "c1", code: "woocommerce", displayName: "ووکامرس", status: "active", lastSyncedAt: null, lastError: null };
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ items: [] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => connection })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ imported: 1, updated: 0, skipped: 0 }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ pulled: 1, created: 1, duplicate: 0, outOfStockSkuIds: [] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ totalJobs: 1 }) });
+    const client = new ApiClient({ sellerId: "s1", baseUrl: "http://localhost:4000", fetchImpl });
+
+    await expect(client.getChannelCatalog()).resolves.toEqual({ data: [], demo: false });
+    await expect(client.connectChannel("woocommerce", { siteUrl: "https://shop.test" })).resolves.toEqual(connection);
+    expect(JSON.parse(fetchImpl.mock.calls[1][1].body)).toEqual({
+      sellerId: "s1",
+      credentials: { siteUrl: "https://shop.test" }
+    });
+    await expect(client.importChannelListings("c1")).resolves.toMatchObject({ imported: 1 });
+    await expect(client.importChannelOrders("c1")).resolves.toMatchObject({ created: 1 });
+    await expect(client.getSyncMetrics()).resolves.toEqual({ data: { totalJobs: 1 }, demo: false });
+    expect(fetchImpl.mock.calls[2][0]).toBe("http://localhost:4000/api/connectors/c1/import-listings");
+    expect(fetchImpl.mock.calls[3][0]).toBe("http://localhost:4000/api/connectors/c1/import-orders");
+  });
 });

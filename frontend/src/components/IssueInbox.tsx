@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { listingIssueLabels, type InboxIssue } from "@/lib/issueInbox";
+import { syncErrorCopy } from "@/lib/syncErrors";
 
 interface IssueInboxProps {
   issues: InboxIssue[];
@@ -56,9 +57,12 @@ export function IssueInbox({ issues, loading, demo, unavailable, onRefresh }: Is
                 {issue.kind === "listing" && <span>{issue.source.issues.map((code) => listingIssueLabels[code]).join("، ")}</span>}
               </summary>
               {issue.kind === "sync" ? <div className="issue-inbox-detail">
-                <p>همگام‌سازی این اتصال نیاز به بررسی دارد. ابتدا وضعیت اتصال را بررسی کنید.</p>
+                {(() => {
+                  const copy = syncErrorCopy(issue.source.lastError);
+                  return <p><strong>{copy.title}</strong>؛ {copy.guidance}</p>;
+                })()}
                 <p>آخرین به‌روزرسانی: <time dateTime={issue.source.updatedAt}>{new Date(issue.source.updatedAt).toLocaleDateString("fa-IR-u-ca-persian")}</time></p>
-                {!demo && <a href="#channels">مشاهدهٔ وضعیت اتصال‌ها</a>}
+                <a href="#sync-health">مشاهدهٔ سلامت همگام‌سازی و تلاش دوباره</a>
               </div> : <div className="issue-inbox-detail">
                 <p>شناسهٔ آگهی: <bdi>{issue.source.externalProductId}</bdi>{issue.source.internalCode && <> · کد کالا: <bdi>{issue.source.internalCode}</bdi></>}</p>
                 <p>موجودی اصلی: {issue.source.quantityOnHand?.toLocaleString("fa-IR") ?? "نامشخص"} · موجودی کانال: {issue.source.channelStock?.toLocaleString("fa-IR") ?? "نامشخص"}</p>

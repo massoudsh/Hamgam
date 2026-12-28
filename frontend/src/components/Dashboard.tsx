@@ -17,6 +17,8 @@ import { KpiCards } from "./KpiCards";
 import { OrderHubFilters } from "./OrderHubFilters";
 import { OrderHubTable } from "./OrderHubTable";
 import { OperationsWorkspace } from "./OperationsWorkspace";
+import { OnboardingGuide } from "./OnboardingGuide";
+import { SyncHealthPanel } from "./SyncHealthPanel";
 
 const DEMO_SELLER_ID = "00000000-0000-0000-0000-000000000000";
 
@@ -113,6 +115,23 @@ export function Dashboard() {
     });
   }, [client]);
 
+  const refreshConnections = useCallback(() => {
+    client.getChannelConnections().then(({ data, demo }) => {
+      setConnections(data);
+      if (demo) setIsDemo(true);
+    });
+  }, [client]);
+
+  const refreshAfterSync = useCallback(() => {
+    refreshConnections();
+    refreshOrders();
+    refreshCriticalStock();
+    client.getDashboardKpis().then(({ data, demo }) => {
+      setKpis(data);
+      if (demo) setIsDemo(true);
+    });
+  }, [client, refreshConnections, refreshCriticalStock, refreshOrders]);
+
   const orderCountLabel = formatNumber(orders.length);
 
   return (
@@ -164,6 +183,12 @@ export function Dashboard() {
             <div><p className="eyebrow">فضای کاری فروشگاه</p><h2>همه‌چیز، هماهنگ.</h2></div>
             <p>سفارش‌ها، موجودی و کانال‌های فروش؛ در یک نگاه.</p>
           </div>
+          <OnboardingGuide
+            client={client}
+            connections={connections}
+            isDemo={isDemo}
+            onRefresh={refreshAfterSync}
+          />
           {kpis && <KpiCards kpis={kpis} />}
 
           <section className="order-hub" id="orders" aria-label="مرکز سفارش‌ها">
@@ -178,6 +203,12 @@ export function Dashboard() {
             {loading ? <div className="table-loading" role="status">در حال دریافت سفارش‌ها…</div> : <OrderHubTable orders={orders} />}
           </section>
           <IssueInbox {...inbox} />
+          <SyncHealthPanel
+            client={client}
+            connections={connections}
+            isDemo={isDemo}
+            onRefresh={refreshAfterSync}
+          />
           <OperationsWorkspace
             health={health}
             healthLoading={inbox.loading}

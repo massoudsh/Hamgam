@@ -1,18 +1,24 @@
 import type {
+  ChannelCatalogItem,
   ChannelConnection,
   CriticalStockItem,
   CustomerInsights,
   DashboardKpis,
   FulfillmentStatus,
   ListingHealthSummary,
+  OrderStatusHistoryRow,
   OrderHubFilters,
   OrderHubRow,
   PurchaseOrder,
+  ReconciliationResult,
   ReplenishmentSuggestion,
   ReturnableOrderItem,
   ReturnRequest,
   SalesReport,
+  SkuListRow,
   SyncConnectionError,
+  SyncJobRow,
+  SyncMetrics,
   VelocityReport
 } from "./types";
 import {
@@ -118,6 +124,188 @@ export class ApiClient {
     } catch {
       return { data: demoConnections, demo: true };
     }
+  }
+
+  /** Fallback catalog used only when the backend is unreachable or unconfigured. */
+  async getChannelCatalog(): Promise<{ data: ChannelCatalogItem[]; demo: boolean }> {
+    const fallback: ChannelCatalogItem[] = [
+      {
+        id: 1,
+        code: "woocommerce",
+        displayName: "ووکامرس",
+        supportsWebhook: true,
+        credentialFields: ["siteUrl", "consumerKey", "consumerSecret"],
+        permissionsNote: "کلید REST با دسترسی خواندن و نوشتن محصولات و سفارش‌ها."
+      },
+      {
+        id: 2,
+        code: "basalam",
+        displayName: "باسلام",
+        supportsWebhook: true,
+        credentialFields: ["accessToken"],
+        permissionsNote: "توکن دسترسی API باسلام برای محصولات و سفارش‌ها."
+      },
+      {
+        id: 3,
+        code: "instagram",
+        displayName: "اینستاگرام (دستی)",
+        supportsWebhook: false,
+        credentialFields: [],
+        permissionsNote: "اتصال دستی؛ سفارش‌ها با فرم ثبت دستی وارد می‌شوند."
+      }
+    ];
+    if (!this.baseUrl) return { data: fallback, demo: true };
+    try {
+      const res = await this.fetchImpl(`${this.baseUrl}/api/channels`);
+      if (!res.ok) throw new ApiClientError(`channels_http_${res.status}`);
+      const body = (await res.json()) as { items: ChannelCatalogItem[] };
+      return { data: body.items, demo: false };
+    } catch {
+      return { data: fallback, demo: true };
+    }
+  }
+
+  async connectChannel(channelCode: string, credentials: Record<string, string>): Promise<ChannelConnection> {
+    if (!this.baseUrl) throw new ApiClientError("channels_unavailable_in_demo");
+    const res = await this.fetchImpl(`${this.baseUrl}/api/connectors/${channelCode}/connect`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sellerId: this.sellerId, credentials })
+    });
+    if (!res.ok) throw new ApiClientError(await errorCode(res, "connect_channel_failed"));
+    return (await res.json()) as ChannelConnection;
+  }
+
+  async disconnectChannel(connectionId: string): Promise<ChannelConnection> {
+    if (!this.baseUrl) throw new ApiClientError("channels_unavailable_in_demo");
+    const res = await this.fetchImpl(`${this.baseUrl}/api/connectors/${connectionId}/disconnect`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sellerId: this.sellerId })
+    });
+    if (!res.ok) throw new ApiClientError(await errorCode(res, "disconnect_channel_failed"));
+    return (await res.json()) as ChannelConnection;
+  }
+
+  async importChannelListings(connectionId: string): Promise<{
+    imported: number;
+    updated: number;
+    skipped: number;
+    listings?: Array<{ id: string; matchStatus: string }>;
+  }> {
+    if (!this.baseUrl) throw new ApiClientError("channels_unavailable_in_demo");
+    const res = await this.fetchImpl(`${this.baseUrl}/api/connectors/${connectionId}/import-listings`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sellerId: this.sellerId })
+    });
+    if (!res.ok) throw new ApiClientError(await errorCode(res, "import_listings_failed"));
+    return (await res.json()) as {
+      imported: number;
+      updated: number;
+      skipped: number;
+      listings?: Array<{ id: string; matchStatus: string }>;
+    };
+  }
+
+  async importChannelOrders(connectionId: string): Promise<{
+    pulled: number;
+    created: number;
+    duplicate: number;
+    outOfStockSkuIds: string[];
+  }> {
+    if (!this.baseUrl) throw new ApiClientError("channels_unavailable_in_demo");
+    const res = await this.fetchImpl(`${this.baseUrl}/api/connectors/${connectionId}/import-orders`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sellerId: this.sellerId })
+    });
+    if (!res.ok) throw new ApiClientError(await errorCode(res, "import_orders_failed"));
+    return (await res.json()) as {
+      pulled: number;
+      created: number;
+      duplicate: number;
+      outOfStockSkuIds: string[];
+    };
+  }
+
+  async getSyncJobs(status?: string): Promise<{ data: SyncJobRow[]; demo: boolean }> {
+    if (!this.baseUrl) return { data: [], demo: true };
+    try {
+      const params = new URLSearchParams({ sellerId: this.sellerId });
+      if (status) params.set("status", status);
+      const res = await this.fetchImpl(`${this.baseUrl}/api/sync/jobs?${params.toString()}`);
+      if (!res.ok) throw new ApiClientError(`sync_jobs_http_${res.status}`);
+      const body = (await res.json()) as { jobs: SyncJobRow[] };
+      return { data: body.jobs, demo: false };
+    } catch {
+      return { data: [], demo: true };
+    }
+  }
+
+  async getSyncMetrics(): Promise<{ data: SyncMetrics | null; demo: boolean }> {
+    if (!this.baseUrl) return { data: null, demo: true };
+    try {
+      const res = await this.fetchImpl(`${this.baseUrl}/api/sync/metrics?sellerId=${this.sellerId}`);
+      if (!res.ok) throw new ApiClientError(`sync_metrics_http_${res.status}`);
+      return { data: (await res.json()) as SyncMetrics, demo: false };
+    } catch {
+      return { data: null, demo: true };
+    }
+  }
+
+  async retrySyncJob(jobId: number): Promise<{ job: SyncJobRow; alreadySucceeded: boolean }> {
+    if (!this.baseUrl) throw new ApiClientError("sync_unavailable_in_demo");
+    const res = await this.fetchImpl(`${this.baseUrl}/api/sync/jobs/${jobId}/retry?sellerId=${this.sellerId}`, {
+      method: "POST"
+    });
+    if (!res.ok) throw new ApiClientError(await errorCode(res, "retry_sync_failed"));
+    return (await res.json()) as { job: SyncJobRow; alreadySucceeded: boolean };
+  }
+
+  async reconcileListings(apply: boolean): Promise<ReconciliationResult> {
+    if (!this.baseUrl) throw new ApiClientError("sync_unavailable_in_demo");
+    const res = await this.fetchImpl(`${this.baseUrl}/api/sync/reconcile`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sellerId: this.sellerId, apply })
+    });
+    if (!res.ok) throw new ApiClientError(await errorCode(res, "reconcile_failed"));
+    return (await res.json()) as ReconciliationResult;
+  }
+
+  async getOrderHistory(orderId: string): Promise<OrderStatusHistoryRow[]> {
+    if (!this.baseUrl) return [];
+    const res = await this.fetchImpl(`${this.baseUrl}/api/orders/${orderId}/history?sellerId=${this.sellerId}`);
+    if (!res.ok) throw new ApiClientError(`order_history_http_${res.status}`);
+    return ((await res.json()) as { items: OrderStatusHistoryRow[] }).items;
+  }
+
+  async getSkus(): Promise<{ data: SkuListRow[]; demo: boolean }> {
+    if (!this.baseUrl) return { data: [], demo: true };
+    try {
+      const res = await this.fetchImpl(`${this.baseUrl}/api/skus?sellerId=${this.sellerId}`);
+      if (!res.ok) throw new ApiClientError(`skus_http_${res.status}`);
+      return { data: ((await res.json()) as { items: SkuListRow[] }).items, demo: false };
+    } catch {
+      return { data: [], demo: true };
+    }
+  }
+
+  async createSku(input: {
+    internalCode: string;
+    canonicalTitle: string;
+    initialStock?: number;
+    lowStockThreshold?: number;
+  }): Promise<SkuListRow> {
+    if (!this.baseUrl) throw new ApiClientError("skus_unavailable_in_demo");
+    const res = await this.fetchImpl(`${this.baseUrl}/api/skus`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sellerId: this.sellerId, ...input })
+    });
+    if (!res.ok) throw new ApiClientError(await errorCode(res, "create_sku_failed"));
+    return (await res.json()) as SkuListRow;
   }
 
 
@@ -268,6 +456,15 @@ export class ApiClient {
     });
     if (!res.ok) throw new ApiClientError(`update_order_status_http_${res.status}`);
     return (await res.json()) as { status: string; trackingCode: string | null };
+  }
+}
+
+async function errorCode(res: Response, fallback: string): Promise<string> {
+  try {
+    const body = (await res.json()) as { error?: string };
+    return body.error || fallback;
+  } catch {
+    return fallback;
   }
 }
 

@@ -15,27 +15,27 @@ export function OrderHubTable({ orders }: OrderHubTableProps) {
     <table className="order-hub-table" aria-label="جدول سفارش‌ها">
       <thead>
         <tr>
-          <th>شناسه سفارش</th>
-          <th>کانال</th>
-          <th>مشتری</th>
-          <th>وضعیت</th>
-          <th>مبلغ</th>
-          <th>تاریخ ثبت</th>
+          <th scope="col">شناسه سفارش</th>
+          <th scope="col">کانال</th>
+          <th scope="col">مشتری</th>
+          <th scope="col">وضعیت</th>
+          <th scope="col">مبلغ</th>
+          <th scope="col">تاریخ ثبت</th>
         </tr>
       </thead>
       <tbody>
         {orders.map((order) => (
           <tr key={order.id} data-testid="order-row">
-            <td className="order-id">{order.externalOrderId}</td>
-            <td><span className="channel-name">{order.channelDisplayName}</span></td>
-            <td>{order.customerName ?? "—"}</td>
-            <td>
+            <td className="order-id" data-label="شناسه سفارش">{order.externalOrderId}</td>
+            <td data-label="کانال"><span className="channel-name">{order.channelDisplayName}</span></td>
+            <td data-label="مشتری">{order.customerName ?? "—"}</td>
+            <td data-label="وضعیت">
               <span className={`status-badge status-${order.status}`}>
                 {orderStatusLabel(order.status)}
               </span>
             </td>
-            <td className="amount">{order.totalAmount != null ? formatToman(order.totalAmount) : "—"}</td>
-            <td><time dateTime={order.placedAt}>{formatDate(order.placedAt)}</time></td>
+            <td className="amount" data-label="مبلغ">{order.totalAmount != null ? formatToman(order.totalAmount) : "—"}</td>
+            <td data-label="تاریخ ثبت"><time dateTime={order.placedAt}>{formatDate(order.placedAt)}</time></td>
           </tr>
         ))}
       </tbody>

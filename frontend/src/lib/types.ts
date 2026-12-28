@@ -39,6 +39,17 @@ export interface ChannelConnection {
   status: "active" | "error" | string;
   lastSyncedAt: string | null;
   lastError: string | null;
+  disconnectedAt?: string | null;
+  configured?: boolean;
+}
+
+export interface ChannelCatalogItem {
+  id: number;
+  code: ChannelCode | string;
+  displayName: string;
+  supportsWebhook: boolean;
+  credentialFields: string[];
+  permissionsNote: string;
 }
 
 
@@ -85,6 +96,66 @@ export interface OrderHubFilters {
   status?: string;
   from?: string;
   to?: string;
+}
+
+export interface OrderStatusHistoryRow {
+  id: number;
+  orderId: string;
+  fromStatus: string | null;
+  toStatus: string;
+  source: string;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface SyncJobRow {
+  id: number;
+  channelListingId: string | null;
+  jobType: string;
+  status: "pending" | "success" | "failed" | string;
+  attemptCount: number;
+  errorMessage: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+  durationMs: number | null;
+  idempotencyKey: string | null;
+}
+
+export interface SyncMetrics {
+  totalJobs: number;
+  successfulJobs: number;
+  failedJobs: number;
+  pendingJobs: number;
+  successRate: number;
+  avgLatencyMs: number | null;
+  p95LatencyMs: number | null;
+  mismatches: number;
+  lastSuccessAt: string | null;
+}
+
+export interface ReconciliationItem {
+  skuId: string;
+  channelListingId: string;
+  channelCode: string;
+  externalProductId: string;
+  expectedStock: number;
+  channelStock: number | null;
+  expectedActive: boolean;
+  channelActive: boolean;
+  action: "push_stock" | "activate_listing" | "deactivate_listing" | "none";
+}
+
+export interface ReconciliationResult {
+  items: ReconciliationItem[];
+  pushed: { attempted: number; succeeded: number; failed: number };
+}
+
+export interface SkuListRow {
+  id: string;
+  internalCode: string;
+  canonicalTitle: string;
+  quantityOnHand: number;
+  lowStockThreshold: number;
 }
 
 export interface ReplenishmentSuggestion {
