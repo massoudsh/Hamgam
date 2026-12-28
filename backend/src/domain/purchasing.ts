@@ -1,5 +1,7 @@
 import type { QueryExecutor } from "../db/pool.js";
-import { adjustInventory } from "./inventory.js";
+import { applyInventoryAdjustment } from "./inventory.js";
+import { syncInventoryToChannels } from "./listingSync.js";
+import { createConnectorForChannel } from "../connectors/factory.js";
 import { ConflictError, NotFoundError } from "../errors.js";
 
 export interface ReplenishmentSuggestion {
@@ -149,6 +151,7 @@ export async function createPurchaseOrder(
   }
 
   const client = await db.connect();
+  let orderId: string;
   try {
     await client.query("BEGIN");
     const created = await client.query(
@@ -156,7 +159,7 @@ export async function createPurchaseOrder(
        VALUES ($1,$2,'ordered',$3,$4) RETURNING id, created_at`,
       [input.sellerId, input.supplierName ?? null, input.expectedAt ?? null, input.notes ?? null]
     );
-    const orderId = created.rows[0].id as string;
+    orderId = created.rows[0].id as string;
     for (const item of input.items) {
       await client.query(
         `INSERT INTO purchase_order_item (purchase_order_id, sku_id, quantity_ordered, unit_cost)
@@ -173,7 +176,9 @@ export async function createPurchaseOrder(
   }
 
   const rows = await listPurchaseOrders(db, input.sellerId);
-  return rows[0];
+  const order = rows.find((row) => row.id === orderId);
+  if (!order) throw new NotFoundError("purchase_order_not_found");
+  return order;
 }
 
 export async function listPurchaseOrders(db: QueryExecutor, sellerId: string): Promise<PurchaseOrderRow[]> {
@@ -239,52 +244,95 @@ export async function receivePurchaseOrderItem(
   itemId: string,
   quantity: number
 ): Promise<ReceiveResult> {
-  const itemRes = await db.query(
-    `SELECT poi.id, poi.sku_id, poi.quantity_ordered, poi.quantity_received, po.status
-     FROM purchase_order_item poi
-     JOIN purchase_order po ON po.id = poi.purchase_order_id
-     WHERE poi.id = $1 AND poi.purchase_order_id = $2 AND po.seller_id = $3`,
-    [itemId, purchaseOrderId, sellerId]
-  );
-  if (itemRes.rowCount === 0) throw new NotFoundError("purchase_order_item_not_found");
+  // All three writes (item counter, PO status, inventory + ledger + processed_event)
+  // happen in one transaction holding the PO row lock. A concurrent receipt therefore
+  // waits, sees the updated quantity_received, and can't overshoot the ordered total
+  // or apply the same receipt twice.
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    const headerRes = await client.query(
+      `SELECT id, status FROM purchase_order WHERE id = $1 AND seller_id = $2 FOR UPDATE`,
+      [purchaseOrderId, sellerId]
+    );
+    if (headerRes.rowCount === 0) {
+      await client.query("ROLLBACK");
+      throw new NotFoundError("purchase_order_not_found");
+    }
+    if (headerRes.rows[0].status === "cancelled") {
+      await client.query("ROLLBACK");
+      throw new ConflictError("purchase_order_cancelled");
+    }
 
-  const item = itemRes.rows[0];
-  if (item.status === "cancelled") throw new ConflictError("purchase_order_cancelled");
+    const itemRes = await client.query(
+      `SELECT id, sku_id, quantity_ordered, quantity_received
+       FROM purchase_order_item
+       WHERE id = $1 AND purchase_order_id = $2
+       FOR UPDATE`,
+      [itemId, purchaseOrderId]
+    );
+    if (itemRes.rowCount === 0) {
+      await client.query("ROLLBACK");
+      throw new NotFoundError("purchase_order_item_not_found");
+    }
 
-  const ordered = Number(item.quantity_ordered);
-  const alreadyReceived = Number(item.quantity_received);
-  if (alreadyReceived + quantity > ordered) throw new ConflictError("quantity_exceeds_ordered");
+    const item = itemRes.rows[0];
+    const ordered = Number(item.quantity_ordered);
+    const alreadyReceived = Number(item.quantity_received);
+    if (alreadyReceived + quantity > ordered) {
+      await client.query("ROLLBACK");
+      throw new ConflictError("quantity_exceeds_ordered");
+    }
 
-  const nextReceived = alreadyReceived + quantity;
-  await db.query(
-    `UPDATE purchase_order_item SET quantity_received = $1 WHERE id = $2`,
-    [nextReceived, itemId]
-  );
+    const nextReceived = alreadyReceived + quantity;
+    const eventId = `po:${purchaseOrderId}:${itemId}:${nextReceived}`;
+    const inventory = await applyInventoryAdjustment(client, {
+      skuId: item.sku_id,
+      changeQty: quantity,
+      reason: "purchase_receipt",
+      eventId,
+      referenceId: purchaseOrderId
+    });
+    if (inventory.applied === false) {
+      // The receipt event was already booked earlier (e.g. a retry after a crash):
+      // do not double-count the item.
+      await client.query("ROLLBACK");
+      return { purchaseOrderId, itemId, quantityReceived: alreadyReceived, status: headerRes.rows[0].status };
+    }
 
-  // Compare in JS rather than with COUNT(*) FILTER, which isn't portable to the
-  // in-memory test database.
-  const lines = await db.query(
-    `SELECT quantity_ordered, quantity_received FROM purchase_order_item WHERE purchase_order_id = $1`,
-    [purchaseOrderId]
-  );
-  const fullyReceived = lines.rows.every(
-    (line) => Number(line.quantity_received) >= Number(line.quantity_ordered)
-  );
-  const status = fullyReceived ? "received" : "partially_received";
-  await db.query(`UPDATE purchase_order SET status = $1, updated_at = now() WHERE id = $2`, [
-    status,
-    purchaseOrderId
-  ]);
+    await client.query(
+      `UPDATE purchase_order_item SET quantity_received = $1 WHERE id = $2`,
+      [nextReceived, itemId]
+    );
 
-  await adjustInventory(db, {
-    skuId: item.sku_id,
-    changeQty: quantity,
-    reason: "purchase_receipt",
-    eventId: `po:${purchaseOrderId}:${itemId}:${nextReceived}`,
-    referenceId: purchaseOrderId
-  });
+    // Compare in JS rather than with COUNT(*) FILTER, which isn't portable to the
+    // in-memory test database.
+    const lines = await client.query(
+      `SELECT quantity_ordered, quantity_received FROM purchase_order_item WHERE purchase_order_id = $1`,
+      [purchaseOrderId]
+    );
+    const fullyReceived = lines.rows.every(
+      (line) => Number(line.quantity_received) >= Number(line.quantity_ordered)
+    );
+    const status = fullyReceived ? "received" : "partially_received";
+    await client.query(`UPDATE purchase_order SET status = $1, updated_at = now() WHERE id = $2`, [
+      status,
+      purchaseOrderId
+    ]);
+    await client.query("COMMIT");
 
-  return { purchaseOrderId, itemId, quantityReceived: nextReceived, status };
+    try {
+      await syncInventoryToChannels(db, item.sku_id, createConnectorForChannel);
+    } catch {
+      // Sync failures are recorded as sync_job errors; the receipt itself is committed.
+    }
+    return { purchaseOrderId, itemId, quantityReceived: nextReceived, status };
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 export async function cancelPurchaseOrder(
@@ -293,14 +341,22 @@ export async function cancelPurchaseOrder(
   purchaseOrderId: string
 ): Promise<void> {
   const res = await db.query(
-    `SELECT status FROM purchase_order WHERE id = $1 AND seller_id = $2`,
+    `UPDATE purchase_order
+     SET status = 'cancelled', updated_at = now()
+     WHERE id = $1 AND seller_id = $2 AND status IN ('ordered', 'partially_received')
+     RETURNING id`,
     [purchaseOrderId, sellerId]
   );
-  if (res.rowCount === 0) throw new NotFoundError("purchase_order_not_found");
-  if (res.rows[0].status === "received") throw new ConflictError("purchase_order_already_received");
-  await db.query(`UPDATE purchase_order SET status = 'cancelled', updated_at = now() WHERE id = $1`, [
-    purchaseOrderId
-  ]);
+  if (res.rowCount === 0) {
+    const existing = await db.query(
+      `SELECT status FROM purchase_order WHERE id = $1 AND seller_id = $2`,
+      [purchaseOrderId, sellerId]
+    );
+    if (existing.rowCount === 0) throw new NotFoundError("purchase_order_not_found");
+    if (existing.rows[0].status === "received") throw new ConflictError("purchase_order_already_received");
+    if (existing.rows[0].status === "cancelled") throw new ConflictError("purchase_order_cancelled");
+    throw new ConflictError("purchase_order_not_cancellable");
+  }
 }
 
 function round2(value: number): number {

@@ -1,14 +1,18 @@
 import type { QueryExecutor } from "../db/pool.js";
-import { adjustInventory } from "./inventory.js";
+import { adjustInventory, type InventorySyncHandler } from "./inventory.js";
+import { ConflictError, NotFoundError } from "../errors.js";
 
 export interface CreateReturnInput {
   sellerId: string;
   orderId: string;
   reason?: string;
+  /** Optional idempotency key: retrying the same return does not double-restock. */
+  idempotencyKey?: string;
   items: Array<{
     orderItemId: string;
     quantity: number;
     restock?: boolean;
+    disposition?: "restock" | "damaged" | "write_off";
   }>;
 }
 
@@ -23,18 +27,46 @@ export interface ReturnRow {
     skuId: string;
     quantity: number;
     restock: boolean;
+    disposition?: "restock" | "damaged" | "write_off";
   }>;
 }
 
-export async function createReturn(db: QueryExecutor, input: CreateReturnInput): Promise<ReturnRow> {
+export async function createReturn(
+  db: QueryExecutor,
+  input: CreateReturnInput,
+  options: { sync?: InventorySyncHandler } = {}
+): Promise<ReturnRow> {
   const client = await db.connect();
   try {
     await client.query("BEGIN");
-    const order = await client.query(
-      `SELECT id FROM "order" WHERE id = $1 AND seller_id = $2 AND status = 'shipped'`,
+    // Locking the order serializes concurrent returns for the same order, so
+    // idempotency-key lookups and returned-quantity checks cannot race.
+    const lockedOrder = await client.query(
+      `SELECT id, status FROM "order" WHERE id = $1 AND seller_id = $2 FOR UPDATE`,
       [input.orderId, input.sellerId]
     );
-    if (order.rowCount === 0) throw new Error("order_not_shipped");
+    if (lockedOrder.rowCount === 0) throw new NotFoundError("order_not_found");
+
+    if (input.idempotencyKey) {
+      const existing = await client.query(
+        `SELECT rr.id FROM return_request rr
+         JOIN "order" o ON o.id = rr.order_id
+         WHERE rr.order_id = $1 AND rr.idempotency_key = $2 AND o.seller_id = $3`,
+        [input.orderId, input.idempotencyKey, input.sellerId]
+      );
+      if (existing.rowCount && existing.rowCount > 0) {
+        const existingId = existing.rows[0].id as string;
+        await client.query("COMMIT");
+        const found = (await listReturns(db, input.sellerId)).find((entry) => entry.id === existingId);
+        if (!found) throw new Error("return_not_found");
+        // Heal a previous partial failure: restocks are idempotent through
+        // adjustInventory's eventId, so replaying the request applies only
+        // units that were not already returned to stock.
+        await applyReturnRestocks(db, found.id, found.items, options.sync);
+        return found;
+      }
+    }
+    if (lockedOrder.rows[0].status !== "shipped") throw new ConflictError("order_not_shipped");
 
     const orderItemById = new Map<string, { id: string; sku_id: string; quantity: number | string }>();
     for (const item of input.items) {
@@ -48,45 +80,53 @@ export async function createReturn(db: QueryExecutor, input: CreateReturnInput):
          GROUP BY oi.id, oi.sku_id, oi.quantity`,
         [input.orderId, item.orderItemId]
       );
-      if (orderItem.rowCount === 0) throw new Error("return_item_not_found");
+      if (orderItem.rowCount === 0) throw new NotFoundError("return_item_not_found");
       const row = orderItem.rows[0];
       orderItemById.set(row.id, row);
       if (item.quantity + Number(row.returned_quantity) > Number(row.quantity)) {
-        throw new Error("return_quantity_exceeds_ordered");
+        throw new ConflictError("return_quantity_exceeds_ordered");
       }
     }
 
     const created = await client.query(
-      `INSERT INTO return_request (order_id, status, reason) VALUES ($1, 'received', $2) RETURNING id, status, reason, created_at`,
-      [input.orderId, input.reason ?? null]
+      `INSERT INTO return_request (order_id, status, reason, idempotency_key)
+       VALUES ($1, 'received', $2, $3)
+       RETURNING id, status, reason, created_at`,
+      [input.orderId, input.reason ?? null, input.idempotencyKey ?? null]
     );
     const returnId = created.rows[0].id as string;
     const items: ReturnRow["items"] = [];
 
     for (const item of input.items) {
       const orderItem = orderItemById.get(item.orderItemId)!;
-      const restock = item.restock ?? true;
+      const disposition = item.disposition ?? (item.restock === false ? "damaged" : "restock");
+      const restock = disposition === "restock";
       await client.query(
-        `INSERT INTO return_item (return_request_id, order_item_id, quantity, restock) VALUES ($1, $2, $3, $4)`,
-        [returnId, item.orderItemId, item.quantity, restock]
+        `INSERT INTO return_item (return_request_id, order_item_id, quantity, restock, disposition)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [returnId, item.orderItemId, item.quantity, restock, disposition]
       );
-      items.push({ orderItemId: item.orderItemId, skuId: orderItem.sku_id, quantity: item.quantity, restock });
+      const itemRow: ReturnRow["items"][number] = {
+        orderItemId: item.orderItemId,
+        skuId: orderItem.sku_id,
+        quantity: item.quantity,
+        restock
+      };
+      if (disposition !== "restock") itemRow.disposition = disposition;
+      items.push(itemRow);
     }
 
+    const currentOrder = await client.query(`SELECT status FROM "order" WHERE id = $1`, [input.orderId]);
+    const previousStatus = currentOrder.rows[0]?.status ?? null;
     await client.query(`UPDATE "order" SET status = 'returned', updated_at = now() WHERE id = $1`, [input.orderId]);
+    await client.query(
+      `INSERT INTO order_status_history (order_id, seller_id, from_status, to_status, source, note)
+       VALUES ($1,$2,$3,'returned','return', $4)`,
+      [input.orderId, input.sellerId, previousStatus, input.reason ?? null]
+    );
     await client.query("COMMIT");
 
-    for (const item of items) {
-      if (item.restock) {
-        await adjustInventory(db, {
-          skuId: item.skuId,
-          changeQty: item.quantity,
-          reason: "return",
-          eventId: `return:${returnId}:${item.orderItemId}`,
-          referenceId: returnId
-        });
-      }
-    }
+    await applyReturnRestocks(db, returnId, items, options.sync);
 
     return {
       id: returnId,
@@ -104,10 +144,28 @@ export async function createReturn(db: QueryExecutor, input: CreateReturnInput):
   }
 }
 
+async function applyReturnRestocks(
+  db: QueryExecutor,
+  returnId: string,
+  items: ReturnRow["items"],
+  sync?: InventorySyncHandler
+): Promise<void> {
+  for (const item of items) {
+    if (!item.restock) continue;
+    await adjustInventory(db, {
+      skuId: item.skuId,
+      changeQty: item.quantity,
+      reason: "return",
+      eventId: `return:${returnId}:${item.orderItemId}`,
+      referenceId: returnId
+    }, sync ? { sync } : {});
+  }
+}
+
 export async function listReturns(db: QueryExecutor, sellerId: string): Promise<ReturnRow[]> {
-  const result = await db.query(
-    `SELECT rr.id, rr.order_id, rr.status, rr.reason, rr.created_at,
-            ri.order_item_id, oi.sku_id, ri.quantity, ri.restock
+    const result = await db.query(
+      `SELECT rr.id, rr.order_id, rr.status, rr.reason, rr.created_at,
+            ri.order_item_id, oi.sku_id, ri.quantity, ri.restock, ri.disposition
      FROM return_request rr
      JOIN "order" o ON o.id = rr.order_id
      JOIN return_item ri ON ri.return_request_id = rr.id
@@ -130,12 +188,17 @@ export async function listReturns(db: QueryExecutor, sellerId: string): Promise<
       };
       returns.set(row.id, returned);
     }
-    returned.items.push({
+    const itemRow: ReturnRow["items"][number] = {
       orderItemId: row.order_item_id,
       skuId: row.sku_id,
       quantity: Number(row.quantity),
       restock: row.restock
-    });
+    };
+    const disposition = (row.disposition ?? (row.restock ? "restock" : "damaged")) as NonNullable<
+      ReturnRow["items"][number]["disposition"]
+    >;
+    if (disposition !== "restock") itemRow.disposition = disposition;
+    returned.items.push(itemRow);
   }
   return [...returns.values()];
 }

@@ -41,3 +41,29 @@ export async function createSku(db: QueryExecutor, input: CreateSkuInput): Promi
     client.release();
   }
 }
+
+export interface SkuListRow {
+  id: string;
+  internalCode: string;
+  canonicalTitle: string;
+  quantityOnHand: number;
+  lowStockThreshold: number;
+}
+
+export async function listSkus(db: QueryExecutor, sellerId: string): Promise<SkuListRow[]> {
+  const result = await db.query(
+    `SELECT s.id, s.internal_code, s.canonical_title, i.quantity_on_hand, i.low_stock_threshold
+     FROM sku s
+     JOIN inventory i ON i.sku_id = s.id
+     WHERE s.seller_id = $1
+     ORDER BY s.created_at ASC, s.internal_code ASC`,
+    [sellerId]
+  );
+  return result.rows.map((row) => ({
+    id: row.id,
+    internalCode: row.internal_code,
+    canonicalTitle: row.canonical_title,
+    quantityOnHand: Number(row.quantity_on_hand),
+    lowStockThreshold: Number(row.low_stock_threshold)
+  }));
+}

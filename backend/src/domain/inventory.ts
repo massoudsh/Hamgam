@@ -51,6 +51,66 @@ export interface AdjustInventoryOptions {
 }
 
 /**
+ * Applies an inventory adjustment inside an already-open transaction owned by
+ * the caller (no BEGIN/COMMIT here). Used by multi-step business operations
+ * that must commit stock and their own state atomically, such as receiving a
+ * purchase order. Returns `{ applied: false }` when the event has already been
+ * processed, so callers can treat replays as a no-op.
+ */
+export async function applyInventoryAdjustment(
+  client: Pick<QueryExecutor, "query">,
+  input: AdjustInventoryInput
+): Promise<{ applied: boolean; snapshot?: InventorySnapshot }> {
+  const already = await client.query(
+    `SELECT 1 FROM processed_event WHERE event_id = $1`,
+    [input.eventId]
+  );
+  if (already.rowCount && already.rowCount > 0) {
+    return { applied: false };
+  }
+
+  const current = await client.query(
+    `SELECT sku_id, quantity_on_hand, quantity_reserved, low_stock_threshold, version
+     FROM inventory WHERE sku_id = $1 FOR UPDATE`,
+    [input.skuId]
+  );
+  if (current.rowCount === 0) {
+    throw new Error(`No inventory row for SKU ${input.skuId}`);
+  }
+
+  const row = current.rows[0];
+  const nextQty = Number(row.quantity_on_hand) + input.changeQty;
+  if (nextQty < 0) {
+    throw new InsufficientStockError(input.skuId);
+  }
+
+  const updated = await client.query(
+    `UPDATE inventory
+     SET quantity_on_hand = $1, version = version + 1, updated_at = now()
+     WHERE sku_id = $2 AND version = $3
+     RETURNING sku_id, quantity_on_hand, quantity_reserved, low_stock_threshold, version`,
+    [nextQty, input.skuId, row.version]
+  );
+  if (updated.rowCount === 0) {
+    throw new ConcurrencyConflictError(input.skuId);
+  }
+
+  await client.query(
+    `INSERT INTO inventory_ledger (sku_id, change_qty, reason, reference_id)
+     VALUES ($1, $2, $3, $4)`,
+    [input.skuId, input.changeQty, input.reason, input.referenceId ?? null]
+  );
+
+  await client.query(
+    `INSERT INTO processed_event (event_id) VALUES ($1)
+     ON CONFLICT (event_id) DO NOTHING`,
+    [input.eventId]
+  );
+
+  return { applied: true, snapshot: toSnapshot(updated.rows[0]) };
+}
+
+/**
  * Adjusts inventory for a Master SKU using optimistic concurrency (`version` column)
  * and idempotency (`processed_event` table). Safe to call multiple times with the
  * same `eventId` — only the first call has an effect.
@@ -73,12 +133,8 @@ export async function adjustInventory(
     const client = await db.connect();
     try {
       await client.query("BEGIN");
-
-      const already = await client.query(
-        `SELECT 1 FROM processed_event WHERE event_id = $1`,
-        [input.eventId]
-      );
-      if (already.rowCount && already.rowCount > 0) {
+      const result = await applyInventoryAdjustment(client, input);
+      if (!result.applied) {
         // Already applied — return the current snapshot without changing anything.
         const current = await client.query(
           `SELECT sku_id, quantity_on_hand, quantity_reserved, low_stock_threshold, version
@@ -88,51 +144,8 @@ export async function adjustInventory(
         await client.query("COMMIT");
         return toSnapshot(current.rows[0]);
       }
-
-      const current = await client.query(
-        `SELECT sku_id, quantity_on_hand, quantity_reserved, low_stock_threshold, version
-         FROM inventory WHERE sku_id = $1 FOR UPDATE`,
-        [input.skuId]
-      );
-      if (current.rowCount === 0) {
-        await client.query("ROLLBACK");
-        throw new Error(`No inventory row for SKU ${input.skuId}`);
-      }
-
-      const row = current.rows[0];
-      const nextQty = Number(row.quantity_on_hand) + input.changeQty;
-      if (nextQty < 0) {
-        await client.query("ROLLBACK");
-        throw new InsufficientStockError(input.skuId);
-      }
-
-      const updated = await client.query(
-        `UPDATE inventory
-         SET quantity_on_hand = $1, version = version + 1, updated_at = now()
-         WHERE sku_id = $2 AND version = $3
-         RETURNING sku_id, quantity_on_hand, quantity_reserved, low_stock_threshold, version`,
-        [nextQty, input.skuId, row.version]
-      );
-
-      if (updated.rowCount === 0) {
-        await client.query("ROLLBACK");
-        throw new ConcurrencyConflictError(input.skuId);
-      }
-
-      await client.query(
-        `INSERT INTO inventory_ledger (sku_id, change_qty, reason, reference_id)
-         VALUES ($1, $2, $3, $4)`,
-        [input.skuId, input.changeQty, input.reason, input.referenceId ?? null]
-      );
-
-      await client.query(
-        `INSERT INTO processed_event (event_id) VALUES ($1)
-         ON CONFLICT (event_id) DO NOTHING`,
-        [input.eventId]
-      );
-
       await client.query("COMMIT");
-      const snapshot = toSnapshot(updated.rows[0]);
+      const snapshot = result.snapshot!;
       await sync(snapshot.skuId);
       return snapshot;
     } catch (err) {

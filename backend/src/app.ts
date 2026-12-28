@@ -12,22 +12,31 @@ import { returnsRouter } from "./routes/returns.js";
 import { purchasingRouter } from "./routes/purchasing.js";
 import { insightsRouter } from "./routes/insights.js";
 import { createCorsMiddleware } from "./middleware/cors.js";
+import { observabilityMiddleware } from "./middleware/observability.js";
 import { HttpError } from "./errors.js";
+import type { ConnectorResolver } from "./domain/listingSync.js";
+import { skusRouter } from "./routes/skus.js";
 
-export function createApp(db: QueryExecutor): Express {
+export interface AppOptions {
+  resolveConnector?: ConnectorResolver;
+}
+
+export function createApp(db: QueryExecutor, options: AppOptions = {}): Express {
   const app = express();
   const allowedOrigins = process.env.CORS_ORIGIN ?? "http://localhost:3000";
   app.use(createCorsMiddleware(allowedOrigins));
+  app.use(observabilityMiddleware());
   app.use(express.json());
 
   app.use(healthRouter());
-  app.use("/api", inventoryRouter(db));
-  app.use("/api", ordersRouter(db));
+  app.use("/api", inventoryRouter(db, options.resolveConnector));
+  app.use("/api", skusRouter(db));
+  app.use("/api", ordersRouter(db, options.resolveConnector));
   app.use("/api", dashboardRouter(db));
-  app.use("/api", connectorsRouter(db));
+  app.use("/api", connectorsRouter(db, options.resolveConnector));
   app.use("/api", matchingRouter(db));
-  app.use("/api", syncRouter(db));
-  app.use("/api", returnsRouter(db));
+  app.use("/api", syncRouter(db, options.resolveConnector));
+  app.use("/api", returnsRouter(db, options.resolveConnector));
   app.use("/api", purchasingRouter(db));
   app.use("/api", insightsRouter(db));
 

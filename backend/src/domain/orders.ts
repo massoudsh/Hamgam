@@ -1,5 +1,5 @@
 import type { QueryExecutor } from "../db/pool.js";
-import { adjustInventory, InsufficientStockError } from "./inventory.js";
+import { adjustInventory, InsufficientStockError, type InventorySyncHandler } from "./inventory.js";
 import { ConflictError, NotFoundError } from "../errors.js";
 
 export interface NormalizedOrderItem {
@@ -13,17 +13,48 @@ export interface CreateOrderInput {
   channelConnectionId: string;
   externalOrderId: string;
   status?: string;
+  statusSource?: string;
   customerName?: string;
   customerPhone?: string;
   totalAmount?: number;
   placedAt: Date;
   items: NormalizedOrderItem[];
+  /** Optional injected sync handler so routes/tests reuse the configured connector resolver. */
+  inventorySync?: InventorySyncHandler;
 }
 
 export interface CreateOrderResult {
   orderId: string;
   created: boolean; // false if this order already existed (idempotent replay)
   outOfStockSkuIds: string[];
+}
+
+export interface OrderStatusHistoryRow {
+  id: number;
+  orderId: string;
+  fromStatus: string | null;
+  toStatus: string;
+  source: string;
+  note: string | null;
+  createdAt: Date;
+}
+
+async function recordOrderStatusHistory(
+  db: Pick<QueryExecutor, "query">,
+  input: {
+    orderId: string;
+    sellerId: string;
+    fromStatus: string | null;
+    toStatus: string;
+    source: string;
+    note?: string | null;
+  }
+): Promise<void> {
+  await db.query(
+    `INSERT INTO order_status_history (order_id, seller_id, from_status, to_status, source, note)
+     VALUES ($1,$2,$3,$4,$5,$6)`,
+    [input.orderId, input.sellerId, input.fromStatus, input.toStatus, input.source, input.note ?? null]
+  );
 }
 
 /**
@@ -40,19 +71,27 @@ export async function createOrder(
   try {
     await client.query("BEGIN");
 
-    const existing = await client.query(
-      `SELECT id FROM "order" WHERE channel_connection_id = $1 AND external_order_id = $2`,
+    // Fast path for replayed webhooks/polls. The ON CONFLICT guard below
+    // covers the true concurrent race on real PostgreSQL.
+    const existingBeforeInsert = await client.query(
+      `SELECT id, status FROM "order" WHERE channel_connection_id = $1 AND external_order_id = $2`,
       [input.channelConnectionId, input.externalOrderId]
     );
-    if (existing.rowCount && existing.rowCount > 0) {
+    if (existingBeforeInsert.rowCount && existingBeforeInsert.rowCount > 0) {
       await client.query("COMMIT");
-      return { orderId: existing.rows[0].id, created: false, outOfStockSkuIds: [] };
+      const orderId = existingBeforeInsert.rows[0].id as string;
+      const outOfStockSkuIds =
+        existingBeforeInsert.rows[0].status === "cancelled" || existingBeforeInsert.rows[0].status === "returned"
+          ? []
+          : await applyOrderInventoryEffects(db, orderId, input.inventorySync);
+      return { orderId, created: false, outOfStockSkuIds };
     }
 
     const inserted = await client.query(
       `INSERT INTO "order"
         (seller_id, channel_connection_id, external_order_id, status, customer_name, customer_phone, total_amount, placed_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       ON CONFLICT (channel_connection_id, external_order_id) DO NOTHING
        RETURNING id`,
       [
         input.sellerId,
@@ -65,7 +104,28 @@ export async function createOrder(
         input.placedAt
       ]
     );
+    if (!inserted.rowCount || inserted.rowCount === 0) {
+      const existing = await client.query(
+        `SELECT id, status FROM "order" WHERE channel_connection_id = $1 AND external_order_id = $2`,
+        [input.channelConnectionId, input.externalOrderId]
+      );
+      await client.query("COMMIT");
+      const orderId = existing.rows[0].id as string;
+      const outOfStockSkuIds =
+        existing.rows[0].status === "cancelled" || existing.rows[0].status === "returned"
+          ? []
+          : await applyOrderInventoryEffects(db, orderId, input.inventorySync);
+      return { orderId, created: false, outOfStockSkuIds };
+    }
     const orderId = inserted.rows[0].id as string;
+
+    await recordOrderStatusHistory(client, {
+      orderId,
+      sellerId: input.sellerId,
+      fromStatus: null,
+      toStatus: input.status ?? "new",
+      source: input.statusSource ?? "channel_import"
+    });
 
     for (const item of input.items) {
       await client.query(
@@ -76,27 +136,7 @@ export async function createOrder(
 
     await client.query("COMMIT");
 
-    const outOfStockSkuIds: string[] = [];
-    for (const item of input.items) {
-      try {
-        const snapshot = await adjustInventory(db, {
-          skuId: item.skuId,
-          changeQty: -item.quantity,
-          reason: "order",
-          eventId: `order:${orderId}:${item.skuId}`,
-          referenceId: orderId
-        });
-        if (snapshot.isOutOfStock) outOfStockSkuIds.push(item.skuId);
-      } catch (err) {
-        if (err instanceof InsufficientStockError) {
-          // Order is still recorded (source of truth for what was sold); the
-          // stock discrepancy is surfaced to the seller instead of silently dropped.
-          outOfStockSkuIds.push(item.skuId);
-          continue;
-        }
-        throw err;
-      }
-    }
+    const outOfStockSkuIds = await applyOrderInventoryEffects(db, orderId, input.inventorySync);
 
     return { orderId, created: true, outOfStockSkuIds };
   } catch (err) {
@@ -105,6 +145,48 @@ export async function createOrder(
   } finally {
     client.release();
   }
+}
+
+/**
+ * Applies the order's stock deduction from persisted order items. Because each
+ * deduction uses `order:<id>:<sku>` as its idempotency key, replaying this for
+ * an existing order heals a previous partial failure without double-saving.
+ */
+async function applyOrderInventoryEffects(
+  db: QueryExecutor,
+  orderId: string,
+  sync?: InventorySyncHandler
+): Promise<string[]> {
+  const itemsRes = await db.query(
+    `SELECT sku_id, quantity FROM order_item WHERE order_id = $1 ORDER BY id`,
+    [orderId]
+  );
+  const outOfStockSkuIds: string[] = [];
+  for (const item of itemsRes.rows) {
+    try {
+      const snapshot = await adjustInventory(
+        db,
+        {
+          skuId: item.sku_id,
+          changeQty: -Number(item.quantity),
+          reason: "order",
+          eventId: `order:${orderId}:${item.sku_id}`,
+          referenceId: orderId
+        },
+        sync ? { sync } : {}
+      );
+      if (snapshot.isOutOfStock && !outOfStockSkuIds.includes(item.sku_id)) outOfStockSkuIds.push(item.sku_id);
+    } catch (err) {
+      if (err instanceof InsufficientStockError) {
+        // Order is still recorded (source of truth for what was sold); the
+        // stock discrepancy is surfaced to the seller instead of silently dropped.
+        if (!outOfStockSkuIds.includes(item.sku_id)) outOfStockSkuIds.push(item.sku_id);
+        continue;
+      }
+      throw err;
+    }
+  }
+  return outOfStockSkuIds;
 }
 
 export interface OrderHubFilters {
@@ -230,6 +312,7 @@ export interface UpdateOrderStatusInput {
   orderId: string;
   status: FulfillmentStatus;
   trackingCode?: string;
+  note?: string;
 }
 
 export interface UpdatedOrder {
@@ -249,32 +332,53 @@ export interface UpdatedOrder {
  */
 export async function updateOrderStatus(
   db: QueryExecutor,
-  input: UpdateOrderStatusInput
+  input: UpdateOrderStatusInput,
+  options: { sync?: InventorySyncHandler } = {}
 ): Promise<UpdatedOrder> {
-  const current = await db.query(
-    `SELECT id, status FROM "order" WHERE id = $1 AND seller_id = $2`,
-    [input.orderId, input.sellerId]
-  );
-  if (current.rowCount === 0) throw new NotFoundError("order_not_found");
-
-  const fromStatus = current.rows[0].status as string;
-  const allowed = TRANSITIONS[fromStatus] ?? [];
-  if (!allowed.includes(input.status)) {
-    throw new ConflictError(`invalid_transition_${fromStatus}_to_${input.status}`);
-  }
-
   const trackingCode = input.trackingCode?.trim() || null;
-  const updated = await db.query(
-    `UPDATE "order"
-     SET status = $1,
-         tracking_code = COALESCE($2, tracking_code),
-         shipped_at = CASE WHEN $1 = 'shipped' THEN now() ELSE shipped_at END,
-         delivered_at = CASE WHEN $1 = 'delivered' THEN now() ELSE delivered_at END,
-         updated_at = now()
-     WHERE id = $3
-     RETURNING id, status, tracking_code, shipped_at, delivered_at`,
-    [input.status, trackingCode, input.orderId]
-  );
+  const client = await db.connect();
+  let row: { id: string; status: string; tracking_code: string | null; shipped_at: Date | null; delivered_at: Date | null };
+  let fromStatus = "";
+  try {
+    await client.query("BEGIN");
+    const current = await client.query(
+      `SELECT id, status FROM "order" WHERE id = $1 AND seller_id = $2 FOR UPDATE`,
+      [input.orderId, input.sellerId]
+    );
+    if (current.rowCount === 0) throw new NotFoundError("order_not_found");
+    fromStatus = current.rows[0].status as string;
+    const allowed = TRANSITIONS[fromStatus] ?? [];
+    if (!allowed.includes(input.status)) {
+      throw new ConflictError(`invalid_transition_${fromStatus}_to_${input.status}`);
+    }
+
+    const updated = await client.query(
+      `UPDATE "order"
+       SET status = $1,
+           tracking_code = COALESCE($2, tracking_code),
+           shipped_at = CASE WHEN $1 = 'shipped' THEN now() ELSE shipped_at END,
+           delivered_at = CASE WHEN $1 = 'delivered' THEN now() ELSE delivered_at END,
+           updated_at = now()
+       WHERE id = $3
+       RETURNING id, status, tracking_code, shipped_at, delivered_at`,
+      [input.status, trackingCode, input.orderId]
+    );
+    row = updated.rows[0];
+    await recordOrderStatusHistory(client, {
+      orderId: input.orderId,
+      sellerId: input.sellerId,
+      fromStatus,
+      toStatus: input.status,
+      source: "manual",
+      note: input.note
+    });
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
 
   if (input.status === "cancelled") {
     const deducted = await db.query(
@@ -293,11 +397,10 @@ export async function updateOrderStatus(
         reason: "cancellation",
         eventId: `cancel:${input.orderId}:${row.sku_id}`,
         referenceId: input.orderId
-      });
+      }, options.sync ? { sync: options.sync } : {});
     }
   }
 
-  const row = updated.rows[0];
   return {
     id: row.id,
     status: row.status,
@@ -305,4 +408,29 @@ export async function updateOrderStatus(
     shippedAt: row.shipped_at,
     deliveredAt: row.delivered_at
   };
+}
+
+export async function listOrderStatusHistory(
+  db: QueryExecutor,
+  sellerId: string,
+  orderId: string
+): Promise<OrderStatusHistoryRow[]> {
+  const owned = await db.query(`SELECT 1 FROM "order" WHERE id = $1 AND seller_id = $2`, [orderId, sellerId]);
+  if (owned.rowCount === 0) throw new NotFoundError("order_not_found");
+  const result = await db.query(
+    `SELECT id, order_id, from_status, to_status, source, note, created_at
+     FROM order_status_history
+     WHERE order_id = $1 AND seller_id = $2
+     ORDER BY created_at ASC, id ASC`,
+    [orderId, sellerId]
+  );
+  return result.rows.map((row) => ({
+    id: Number(row.id),
+    orderId: row.order_id,
+    fromStatus: row.from_status,
+    toStatus: row.to_status,
+    source: row.source,
+    note: row.note,
+    createdAt: row.created_at
+  }));
 }

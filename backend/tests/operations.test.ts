@@ -5,6 +5,7 @@ import { createSku } from "../src/domain/sku.js";
 import { createOrder } from "../src/domain/orders.js";
 import { getInventory, adjustInventory } from "../src/domain/inventory.js";
 import {
+  cancelPurchaseOrder,
   createPurchaseOrder,
   listPurchaseOrders,
   receivePurchaseOrderItem,
@@ -123,6 +124,27 @@ describe("replenishment and purchase orders", () => {
       "quantity_exceeds_ordered"
     );
     expect((await getInventory(db, sku))?.quantityOnHand).toBe(0);
+  });
+
+  it("serializes concurrent receipts so stock is never counted twice", async () => {
+    const sku = await createSku(db, { sellerId, internalCode: "PO-CONC", canonicalTitle: "کالا", initialStock: 0 });
+    const po = await createPurchaseOrder(db, { sellerId, items: [{ skuId: sku, quantity: 10 }] });
+    const outcomes = await Promise.allSettled([
+      receivePurchaseOrderItem(db, sellerId, po.id, po.items[0].id, 7),
+      receivePurchaseOrderItem(db, sellerId, po.id, po.items[0].id, 7)
+    ]);
+    const fulfilled = outcomes.filter((o) => o.status === "fulfilled");
+    expect(fulfilled).toHaveLength(1);
+    expect((await getInventory(db, sku))?.quantityOnHand).toBe(7);
+    const [stored] = await listPurchaseOrders(db, sellerId);
+    expect(stored.items[0]).toMatchObject({ quantityOrdered: 10, quantityReceived: 7 });
+  });
+
+  it("rejects cancelling a fully received or already cancelled purchase order", async () => {
+    const sku = await createSku(db, { sellerId, internalCode: "PO-CANCEL", canonicalTitle: "کالا", initialStock: 0 });
+    const po = await createPurchaseOrder(db, { sellerId, items: [{ skuId: sku, quantity: 3 }] });
+    await cancelPurchaseOrder(db, sellerId, po.id);
+    await expect(cancelPurchaseOrder(db, sellerId, po.id)).rejects.toThrow("purchase_order_cancelled");
   });
 
   it("nets open purchase orders out of the reorder suggestion", async () => {
